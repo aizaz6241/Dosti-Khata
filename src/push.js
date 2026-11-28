@@ -1,6 +1,6 @@
 // Push notifications: is phone ko server ke saath jodna
 import { useCallback, useEffect, useState } from 'react';
-import { api } from './lib';
+import { api, LS } from './lib';
 
 const b64ToBytes = (b64) => {
   const pad = '='.repeat((4 - (b64.length % 4)) % 4);
@@ -29,7 +29,13 @@ export function usePush({ token, me }) {
         if (stop) return;
         const sub = await reg.pushManager.getSubscription();
         if (sub && Notification.permission === 'granted') {
-          await api('/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } });
+          // Har dafa app khulne par server ko dobara batane ki zaroorat nahi: wohi banda + wohi endpoint ho to hafte mein ek dafa
+          const k = `${me}|${sub.endpoint}`;
+          const last = LS.get('khata.pushSent');
+          if (!(last?.k === k && Date.now() - last.at < 7 * 864e5)) {
+            await api('/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } });
+            LS.set('khata.pushSent', { k, at: Date.now() });
+          }
           setOn(true);
         } else setOn(false);
       } catch { /* offline ya browser masla: baad mein */ }

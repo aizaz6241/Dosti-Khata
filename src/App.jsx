@@ -83,7 +83,7 @@ export default function App() {
   const pushRef = useRef(null);
   const logout = useCallback(() => {
     pushRef.current?.disable?.().catch?.(() => {});
-    ['khata.token', 'khata.rows', 'khata.me', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.profile', 'khata.gHide', 'khata.khatas', 'khata.requests', 'khata.active', 'khata.seenK'].forEach(LS.del);
+    ['khata.token', 'khata.rows', 'khata.me', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.profile', 'khata.gHide', 'khata.khatas', 'khata.requests', 'khata.active', 'khata.seenK', 'khata.sync'].forEach(LS.del);
     clearAppLock(); setLockOn(false); setLocked(false); setActiveKRaw(null);
     setToken(null); setMe(null); setProfile(null);
   }, []);
@@ -299,6 +299,9 @@ export default function App() {
   };
 
   const applyLogin = (r) => {
+    const tried = LS.get('khata.pinTry'); // purane account ka PIN kitna lamba tha: agli dafa utna likhte hi khule
+    if (tried?.who === r.me) LS.set('khata.pinLen.' + r.me, tried.len);
+    LS.del('khata.pinTry');
     LS.set('khata.token', r.token); LS.set('khata.me', r.me); LS.set('khata.people', r.people);
     if (r.profile) { LS.set('khata.profile', r.profile); setProfile(r.profile); }
     setPeople(r.people); setMe(r.me); setToken(r.token);
@@ -345,7 +348,7 @@ export default function App() {
     setBusy(true);
     try {
       const r = await api('/auth/google', { method: 'POST', body: { credential } });
-      ['khata.rows', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.gHide'].forEach(LS.del);
+      ['khata.rows', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.gHide', 'khata.khatas', 'khata.requests', 'khata.active', 'khata.seenK', 'khata.sync'].forEach(LS.del);
       clearAppLock();
       applyLogin(r);
       location.reload();
@@ -403,7 +406,7 @@ export default function App() {
     setBusy(true);
     try {
       const r = await api('/pin', { method: 'POST', body: { oldPin, newPin } });
-      LS.set('khata.token', r.token); setToken(r.token);
+      LS.set('khata.token', r.token); setToken(r.token); LS.set('khata.pinLen.' + me, newPin.length);
       setSheet(null); say('PIN badal gaya');
     } finally { setBusy(false); }
   };
@@ -627,7 +630,7 @@ export default function App() {
       onRemove={(i) => { const items = batch.items.filter((_, j) => j !== i); if (!items.length) { setBatch(null); setSheet(null); } else setBatch({ ...batch, items }); }}
       onSaveAll={async () => {
         const list = batch.items.filter((it) => itemOk(it.form));
-        for (const it of list) await sync.enqueue({ kind: 'create', key: newId(), body: { ...it.form, time: it.form.time || nowTime() } });
+        for (const it of list) await sync.enqueue({ kind: 'create', key: newId(), body: { ...it.form, time: it.form.time || nowTime(), khataId: activeK || 'k_legacy' } });
         haptic(15); setBatch(null); setSheet(null);
         say(`${list.length} entries save ho gayi` + (navigator.onLine ? '' : '. Net aate hi sync hongi'));
       }} />;
@@ -774,10 +777,23 @@ export default function App() {
   }
   if (s?.kind === 'install') { sheetTitle = 'Phone par lagao'; sheetBody = <InstallGuide prompt={installEvt} onPrompt={install} />; }
   if (s?.kind === 'pin') { sheetTitle = 'PIN badlo'; sheetBody = <PinForm busy={busy} onSave={changePin} />; }
+  if (s?.kind === 'logoutall') {
+    sheetTitle = 'Baqi sab phones se log out?';
+    sheetBody = (
+      <div className="form">
+        <p className="sheet-text">Is ke ilawa har phone / browser par aap ka account band ho jayega. Wahan dobara login karna hoga.</p>
+        <button className="btn danger sure wide" disabled={busy} onClick={async () => {
+          setBusy(true);
+          try { const r = await api('/account/logout-all', { method: 'POST' }); LS.set('khata.token', r.token); setToken(r.token); setSheet(null); say('Baqi sab phones se log out ho gaya'); }
+          catch (e) { say(e.message); } finally { setBusy(false); }
+        }}>Haan, sab se log out karo</button>
+      </div>
+    );
+  }
   if (s?.kind === 'newgroup') { sheetTitle = 'Naya group'; sheetBody = <NewGroupForm friends={friends} onCreate={createGroup} />; }
   if (group && s?.kind === 'gexpense') { sheetTitle = s.entry ? 'Kharcha badlo' : 'Group ka kharcha'; sheetBody = <GroupExpenseForm k={group} me={me} busy={busy} initial={s.entry} onSave={(b) => save(b, s.entry)} onDelete={s.entry ? () => remove(s.entry) : undefined} />; }
   if (group && s?.kind === 'gpayment') { sheetTitle = s.entry ? 'Payment badlo' : 'Paise diye'; sheetBody = <GroupPaymentForm k={group} me={me} busy={busy} initial={s.entry} prefill={s.prefill} onSave={(b) => save(b, s.entry)} onDelete={s.entry ? () => remove(s.entry) : undefined} />; }
-  if (group && s?.kind === 'gdetail') { sheetTitle = s.entry.type === 'expense' ? 'Kharcha' : 'Payment'; sheetBody = <GroupEntryDetail e={s.entry} k={group} me={me} onConfirm={confirm} onEdit={(e) => setSheet({ kind: e.type === 'expense' ? 'gexpense' : 'gpayment', entry: e })} />; }
+  if (group && s?.kind === 'gdetail') { sheetTitle = s.entry.type === 'expense' ? 'Kharcha' : 'Payment'; sheetBody = <GroupEntryDetail e={s.entry} k={group} me={me} onConfirm={confirm} onDelete={remove} onEdit={(e) => setSheet({ kind: e.type === 'expense' ? 'gexpense' : 'gpayment', entry: e })} />; }
   if (group && s?.kind === 'groupinfo') {
     sheetTitle = 'Group';
     sheetBody = <GroupInfo k={group} me={me} friends={friends}
@@ -880,7 +896,8 @@ export default function App() {
           <span className="set-text">{pushState.on ? 'Notifications band karo' : 'Notifications on karo'}<small>{pushState.on ? 'Is phone par aa rahi hain. Android par alag awaaz: Settings > Apps > Dosti Khata > Notifications' : 'Nayi entry, raat 10 baje, aur mahine ki 1 se 5 tareekh ki yaad-dihani'}</small></span>
         </button>
         {pushState.on && <button className="set-row" onClick={async () => { const n = await pushState.test(); say(n ? 'Test notification bheji' : 'Notification nahi gayi'); }}><Bell size={18} /> Test notification bhejo</button>}
-        {profile?.legacy && !profile.google && <button className="set-row" onClick={() => setSheet({ kind: 'pin' })}><KeyRound size={18} /> Purana login PIN badlo</button>}
+        {profile?.legacy && <button className="set-row" onClick={() => setSheet({ kind: 'pin' })}><KeyRound size={18} /> Purana login PIN badlo</button>}
+        {!profile?.guest && <button className="set-row" onClick={() => setSheet({ kind: 'logoutall' })}><ShieldCheck size={18} /><span className="set-text">Baqi sab phones se log out<small>Phone gum ho gaya ya shak hai? Sirf yeh phone khula rahega</small></span></button>}
         <button className="set-row" onClick={() => setSheet({ kind: 'backup' })}><ShieldCheck size={18} /> Backup (phone mein save / wapas lao)</button>
         {!standalone && <button className="set-row" onClick={install}><Smartphone size={18} /> {installEvt ? 'App install karo' : 'Phone par app lagao'}</button>}
         <button className="set-row" onClick={() => { sync.flush(); say('Sync ho raha hai'); }}><RefreshCw size={18} /> Abhi sync karo</button>

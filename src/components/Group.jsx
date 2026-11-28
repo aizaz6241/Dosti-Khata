@@ -159,10 +159,11 @@ export function GroupExpenseForm({ k, me, initial, onSave, onDelete, busy }) {
       <div className="field">
         <span className="field-label">Kis ne paise diye?</span>
         <div className="chips wrap">
-          {k.people.map((p) => (
+          {k.people.filter((p) => k.admin === me || p.id === me || p.id === initial?.paidBy).map((p) => (
             <button type="button" key={p.id} className={'chip' + (paidBy === p.id ? ' on' : '')} onClick={() => setPaidBy(p.id)}>{p.id === me ? 'Main ne' : p.name}</button>
           ))}
         </div>
+        {k.admin !== me && <p className="hint">Kisi aur ka diya hua kharcha admin likhe (ya woh khud).</p>}
       </div>
       <AmountInput label="Kul kitne diye?" value={amount} onChange={setAmount} autoFocus={!initial} />
       <input className="text-field" placeholder="Kis cheez par? (khana, hotel, petrol...)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} />
@@ -229,11 +230,11 @@ export function GroupPaymentForm({ k, me, initial, prefill, onSave, onDelete, bu
     <form className="form" onSubmit={submit}>
       <div className="field">
         <span className="field-label">Kis ne diye?</span>
-        <div className="chips wrap">{k.people.map((p) => <button type="button" key={p.id} className={'chip' + (from === p.id ? ' on' : '')} onClick={() => { setFrom(p.id); if (to === p.id) setTo(''); }}>{p.id === me ? 'Main ne' : p.name}</button>)}</div>
+        <div className="chips wrap">{k.people.map((p) => <button type="button" key={p.id} className={'chip' + (from === p.id ? ' on' : '')} onClick={() => { setFrom(p.id); if (k.admin !== me && p.id !== me) setTo(me); else if (to === p.id) setTo(''); }}>{p.id === me ? 'Main ne' : p.name}</button>)}</div>
       </div>
       <div className="field">
         <span className="field-label">Kis ko diye?</span>
-        <div className="chips wrap">{k.people.filter((p) => p.id !== from).map((p) => <button type="button" key={p.id} className={'chip' + (to === p.id ? ' on' : '')} onClick={() => setTo(p.id)}>{p.id === me ? 'Mujhe' : p.name}</button>)}</div>
+        <div className="chips wrap">{k.people.filter((p) => p.id !== from && (k.admin === me || from === me || p.id === me)).map((p) => <button type="button" key={p.id} className={'chip' + (to === p.id ? ' on' : '')} onClick={() => setTo(p.id)}>{p.id === me ? 'Mujhe' : p.name}</button>)}</div>
       </div>
       <AmountInput label="Kitne diye?" value={amount} onChange={setAmount} autoFocus={!initial && !prefill} />
       <input className="text-field" placeholder="Note (agar chaho)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} />
@@ -249,9 +250,12 @@ export function GroupPaymentForm({ k, me, initial, prefill, onSave, onDelete, bu
 }
 
 /* ---------- Entry ki tafseel ---------- */
-export function GroupEntryDetail({ e, k, me, onEdit, onConfirm }) {
+export function GroupEntryDetail({ e, k, me, onEdit, onConfirm, onDelete }) {
   const exp = e.type === 'expense';
   const canEdit = e.createdBy === me;
+  // Jis par asar ho (ya admin) ghalat entry delete kar sakta hai
+  const canDelete = !canEdit && (k.admin === me || [e.paidBy, e.from, e.to, ...Object.keys(e.shares || {})].includes(me));
+  const [sure, setSure] = useState(false);
   return (
     <div className="form g-detail">
       <div className="g-detail-top">
@@ -275,6 +279,9 @@ export function GroupEntryDetail({ e, k, me, onEdit, onConfirm }) {
       )}
       {!exp && e.to === me && !e.confirmedAt && <button className="btn primary wide" onClick={() => onConfirm(e)}>Haan, mil gaye</button>}
       {canEdit ? <button className="btn ghost wide" onClick={() => onEdit(e)}><Pencil size={16} /> Badlo / delete</button> : <p className="hint">Yeh entry {nm(k, e.createdBy, me)} ne likhi hai, wohi badal sakta hai.</p>}
+      {canDelete && onDelete && (sure
+        ? <button className="btn danger sure wide" onClick={() => onDelete(e)}>Haan, delete karo</button>
+        : <button className="btn ghost wide" onClick={() => setSure(true)}>Ghalat hai? Delete karo</button>)}
     </div>
   );
 }

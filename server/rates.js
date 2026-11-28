@@ -47,7 +47,7 @@ async function fiat(fetchFn = fetch) {
 }
 
 export function createRates({ fetchFn = fetch, ttl = 3 * 60e3, fiatTtl = 6 * 3600e3, log = console } = {}) {
-  let usdt = null; let fx = null; let busy = null;
+  let usdt = null; let fx = null; let busy = null; let retryAt = 0;
   const fresh = (x, t) => x && Date.now() - x.at < t;
   async function load() {
     const jobs = [];
@@ -66,7 +66,10 @@ export function createRates({ fetchFn = fetch, ttl = 3 * 60e3, fiatTtl = 6 * 360
   }
   return {
     async get() {
-      if (!fresh(usdt, ttl) || !fresh(fx, fiatTtl)) { busy ||= load().finally(() => { busy = null; }); await busy; }
+      const stale = !fresh(usdt, ttl) || !fresh(fx, fiatTtl);
+      // Purana rate foran do, naya peeche se (Binance dheema / band ho to har request 13s na ruke). Fail ho to 1 minute baad dobara.
+      if (stale && !busy && Date.now() >= retryAt) busy = load().finally(() => { busy = null; if (!fresh(usdt, ttl) || !fresh(fx, fiatTtl)) retryAt = Date.now() + 60e3; });
+      if (busy && !usdt && !fx) await busy; // sirf pehli dafa (kuch yaad nahi) intezar
       const rates = { ...(fx?.rates || {}) }; const sources = {};
       for (const c of Object.keys(rates)) sources[c] = 'Open ER';
       if (usdt) { rates.USDT = usdt.rate; sources.USDT = usdt.source; }

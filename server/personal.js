@@ -3,7 +3,7 @@ import { ACCOUNT_KINDS, CURRENCIES, PTX_TYPES, EXPENSE_CATS, INCOME_CATS } from 
 import { rememberDeletedPayout } from './hook.js';
 
 const round = (n) => Math.round(Number(n) * 100) / 100;
-const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && (() => { const t = Date.parse(s + 'T00:00:00Z'); return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === s; })();
 const str = (v, n) => String(v ?? '').replace(/[<>]/g, '').trim().slice(0, n);
 const bad = (m) => Object.assign(new Error(m), { status: 400 });
 
@@ -91,7 +91,8 @@ const COLS = {
   },
 };
 
-export function personalRoutes(app, store, onChange) {
+export function personalRoutes(app, store, onChange, send = (req, res, body) => res.json(body), { overQuota = () => false, userErr = () => 400 } = {}) {
+  const has = (col) => Object.hasOwn(COLS, col); // "constructor" jaise naam se andar ki cheez na mil jaye
   const findOwn = async (col, key, me) => {
     let row = /^[a-f0-9]{24}$/.test(key) ? await store[col].get(key) : null;
     if (!row) row = await store[col].find({ clientId: key });
@@ -103,16 +104,19 @@ export function personalRoutes(app, store, onChange) {
     try {
       const me = req.me;
       const [accounts, ptx, contacts, prefs, links] = await Promise.all(['accounts', 'ptx', 'contacts', 'prefs', 'links'].map((c) => store[c].all({ owner: me })));
-      res.json({ accounts, ptx, contacts, links, prefs: prefs[0] || { rates: {}, manual: [] } });
+      send(req, res, { accounts, ptx, contacts, links, prefs: prefs[0] || { rates: {}, manual: [] } });
     } catch (e) { next(e); }
   });
 
   app.post('/api/me/:col', async (req, res, next) => {
     try {
       const col = req.params.col;
-      if (!COLS[col]) return res.status(404).json({ error: 'Nahi mila.' });
+      if (!has(col)) return res.status(404).json({ error: 'Nahi mila.' });
+      if (overQuota(req.me)) return res.status(429).json({ error: 'Aaj bohat entries ho gayi. Kal dobara.' });
       const data = COLS[col].clean(req.body || {});
       const clientId = /^[\w-]{8,64}$/.test(String(req.body?.clientId || '')) ? req.body.clientId : undefined;
+      // Payout wali id sirf apne naam ki (koi doosre ki aane wali payout ki jagah pehle se na gher le)
+      if (clientId?.startsWith('payout-') && !clientId.startsWith(`payout-${req.me}-`)) return res.status(400).json({ error: 'Ghalat id.' });
       // Backup se wapas aayi payout entry: us ki payout wali pehchan (reverse waghera) bhi wapas
       if (col === 'ptx' && clientId?.startsWith('payout-')) {
         const b = req.body;
@@ -138,24 +142,25 @@ export function personalRoutes(app, store, onChange) {
       }
       const row = await store[col].create({ ...data, owner: req.me, clientId });
       res.status(201).json(row); onChange(req.me);
-    } catch (e) { e.status = e.status || 400; next(e); }
+    } catch (e) { e.status = e.status || userErr(e); next(e); }
   });
 
   app.put('/api/me/:col/:key', async (req, res, next) => {
     try {
       const col = req.params.col;
-      if (!COLS[col] || col === 'prefs') return res.status(404).json({ error: 'Nahi mila.' });
+      if (!has(col) || col === 'prefs') return res.status(404).json({ error: 'Nahi mila.' });
+      if (overQuota(req.me)) return res.status(429).json({ error: 'Aaj bohat tabdeeliyan ho gayi. Kal dobara.' });
       const row = await findOwn(col, req.params.key, req.me);
       if (!row) return res.status(404).json({ error: 'Nahi mila.' });
       const out = await store[col].update(String(row._id), COLS[col].clean(req.body || {}));
       res.json(out); onChange(req.me);
-    } catch (e) { e.status = e.status || 400; next(e); }
+    } catch (e) { e.status = e.status || userErr(e); next(e); }
   });
 
   app.delete('/api/me/:col/:key', async (req, res, next) => {
     try {
       const col = req.params.col;
-      if (!COLS[col] || col === 'prefs') return res.status(404).json({ error: 'Nahi mila.' });
+      if (!has(col) || col === 'prefs') return res.status(404).json({ error: 'Nahi mila.' });
       const row = await findOwn(col, req.params.key, req.me);
       if (!row) return res.status(404).json({ error: 'Nahi mila.' });
       const key = String(row.clientId || row._id);

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Pencil, Lock, BadgeCheck, Hourglass } from 'lucide-react';
-import { cap, catOf, dayLabel, shotUrl, rs, timeLabel, view } from '../lib';
+import { cap, catOf, dayLabel, shotUrl, useShotSrc, rs, timeLabel, view } from '../lib';
 import { StatusPill } from './EntryRow';
 import { changeLines, ChangeList } from './Activity';
 
@@ -19,7 +19,7 @@ export default function EntryDetail({ e, me, byId, names, colors, onEdit, onOpen
   const isPay = e.type === 'payment';
   const isLoan = e.type === 'loan';
   const cat = catOf(e.type === 'expense' ? e.category : e.type);
-  const shot = shotUrl(e);
+  const shot = useShotSrc(shotUrl(e));
   const Icon = cat.icon;
   const v = view(e, me, names);
   const otherId = Object.keys(names).find((p) => p !== me);

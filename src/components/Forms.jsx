@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import Calculator from './Calculator';
 import { Trash2, ImagePlus, X, Sparkles, Calculator as CalcIcon, Minus, Plus as PlusIcon } from 'lucide-react';
-import { CATEGORIES, compressImage, shotUrl, rs, num, today, nowTime } from '../lib';
+import { CATEGORIES, compressImage, shotUrl, useShotSrc, rs, num, today, nowTime } from '../lib';
 
 export function AmountInput({ value, onChange, autoFocus, label, calc = true, parts, cur = 'Rs' }) {
   const [showCalc, setShowCalc] = useState(false);
@@ -276,7 +276,8 @@ export function PaymentForm({ me, otherId, names, colors, balance, initial, pref
     onSave(body);
   };
 
-  const preview = shot || (keepOld && initial ? shotUrl(initial) : null);
+  const oldShot = useShotSrc(initial ? shotUrl(initial) : null);
+  const preview = shot || (keepOld ? oldShot : null);
 
   return (
     <form className="form" onSubmit={submit}>
@@ -341,11 +342,11 @@ export function PinForm({ onSave, busy }) {
   const [newPin, setNew] = useState('');
   const [again, setAgain] = useState('');
   const [err, setErr] = useState('');
-  const digits = (v) => v.replace(/\D/g, '').slice(0, 4);
+  const digits = (v) => v.replace(/\D/g, '').slice(0, 8);
   const submit = async (ev) => {
     ev.preventDefault();
     setErr('');
-    if (newPin.length !== 4) return setErr('Naya PIN 4 hindson ka ho.');
+    if (newPin.length < 6) return setErr('Naya PIN 6 se 8 hindson ka ho.');
     if (/^(\d)\1+$/.test(newPin) || '0123456789'.includes(newPin) || '9876543210'.includes(newPin)) return setErr('Itna aasaan PIN nahi (1111, 1234). Koi aur rakho.');
     if (newPin !== again) return setErr('Naya PIN dono dafa ek jaisa likho.');
     try { await onSave(oldPin, newPin); } catch (e) { setErr(e.message); }

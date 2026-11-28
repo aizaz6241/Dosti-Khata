@@ -15,13 +15,20 @@ import { UTApi, UTFile } from 'uploadthing/server';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
-const SECRET = process.env.APP_SECRET || 'dosti-khata-dev-secret';
+const PROD = !!process.env.MONGODB_URI;
+// Live server par secret zaroori: is ke bina koi bhi QR / link / group code jaali bana sakta tha
+const SECRET = process.env.APP_SECRET || (PROD ? '' : 'dosti-khata-dev-secret');
+if (!SECRET) { console.error('APP_SECRET set nahi! Render par APP_SECRET (32+ huroof) lagao.'); process.exit(1); }
+if (PROD && SECRET.length < 32) console.error('KHATRA: APP_SECRET bohat chhota hai (32+ huroof rakho).');
 
-// Do accounts. PIN sirf pehli dafa set hota hai, baad mein app se badla ja sakta hai.
+// Do purane accounts. PIN sirf pehli dafa set hota hai, baad mein app se badla ja sakta hai.
+// Pehle default PIN code mein likhe the (GitHub par public). Live server par woh ab nahi chalte.
+const LEAKED_PINS = ['6241', '2120'];
 const PEOPLE = [
-  { id: 'aizaz', name: process.env.PERSON_A || 'Aizaz', pin: process.env.PIN_AIZAZ || '6241' },
-  { id: 'abdullah', name: process.env.PERSON_B || 'Abdullah', pin: process.env.PIN_ABDULLAH || '2120' },
+  { id: 'aizaz', name: process.env.PERSON_A || 'Aizaz', pin: process.env.PIN_AIZAZ || (PROD ? '' : '6241') },
+  { id: 'abdullah', name: process.env.PERSON_B || 'Abdullah', pin: process.env.PIN_ABDULLAH || (PROD ? '' : '2120') },
 ];
+const pinLocked = new Set(); // live par jin ka PIN abhi bhi public wala hai: PIN se login band (Google se khulta hai)
 const IDS = PEOPLE.map((p) => p.id);
 const nameOf = (id) => PEOPLE.find((p) => p.id === id)?.name || users.get(id)?.name || 'Dost';
 let push = null; // setupPush ke baad
@@ -32,9 +39,12 @@ const store = createStore();
 const utapi = process.env.UPLOADTHING_TOKEN ? new UTApi({ token: process.env.UPLOADTHING_TOKEN }) : null;
 const app = express();
 app.set('trust proxy', 1);
+// Asli bande ka IP (Render ke aage Cloudflare hai; is ke bina sab ek hi IP lag sakte the aur had sab par lagti)
+const clientIp = (req) => {
+  const ip = (PROD && req.get('cf-connecting-ip')) || req.ip || '';
+  return ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip; // IPv6: poora /64 ek ginti
+};
 app.disable('x-powered-by');
-const PROD = !!process.env.MONGODB_URI;
-if (PROD && SECRET === 'dosti-khata-dev-secret') console.error('KHATRA: APP_SECRET set nahi! Render par APP_SECRET lagao.');
 
 // Hifazati headers: page kisi aur site mein chhup kar na khule, sirf apni files chalein, waghera
 app.use((req, res, next) => {
@@ -58,26 +68,58 @@ app.use((req, res, next) => {
 const hits = new Map();
 setInterval(() => hits.clear(), 60e3).unref();
 app.use('/api', (req, res, next) => {
-  const n = (hits.get(req.ip) || 0) + 1; hits.set(req.ip, n);
+  const ip = clientIp(req);
+  const n = (hits.get(ip) || 0) + 1; hits.set(ip, n);
   if (n > 600) return res.status(429).json({ error: 'Bohat zyada requests. Ek minute baad.' });
   next();
 });
 // Bari body sirf entries (screenshot) ke liye; baqi sab chhoti
 app.use('/api/hook', express.json({ limit: '16kb' })); // payout parchi chhoti hi hoti hai
-app.use(['/api/entries', '/api/ai'], express.json({ limit: '8mb' }));
+// 8MB tak ki body sirf login wale ki parho (pehle bina login bhi poori parhi jati thi: server ko thakane ka raasta)
+const authedEarly = (req, res, next) => (userFromToken(req.get('x-khata-token')) ? next() : res.status(401).json({ error: 'Dobara login karein.' }));
+app.use('/api/entries', authedEarly, express.json({ limit: '8mb' }));
+app.use('/api/ai', authedEarly, express.json({ limit: '4mb' }));
 app.use(express.json({ limit: '200kb' }));
+app.use((req, _res, next) => { if (req.body == null || typeof req.body !== 'object') req.body = {}; next(); });
 if (process.env.DEBUG_REQ) app.use('/api/entries', (req, _res, next) => { console.log(new Date().toISOString().slice(11, 23), req.method, req.url, req.body?.amount ?? ''); next(); });
 
 /* ---------------- accounts ---------------- */
 const hashPin = (pin, salt) => crypto.scryptSync(String(pin), salt, 32).toString('hex');
-const users = new Map();
+// Users memory mein, saath mein username aur Google se seedha dhoondne ki fehrist
+// (pehle har login / request par saare users ek ek kar ke dekhe jate the)
+class UserMap extends Map {
+  constructor() { super(); this.byName = new Map(); this.bySub = new Map(); }
+  #drop(id) {
+    const o = super.get(id);
+    if (!o) return;
+    if (o.username && this.byName.get(o.username) === id) this.byName.delete(o.username);
+    if (o.googleSub && this.bySub.get(o.googleSub) === id) this.bySub.delete(o.googleSub);
+  }
+  set(id, u) {
+    this.#drop(id);
+    super.set(id, u);
+    if (u?.username) this.byName.set(u.username, id);
+    if (u?.googleSub) this.bySub.set(u.googleSub, id);
+    return this;
+  }
+  delete(id) { this.#drop(id); return super.delete(id); }
+}
+const users = new UserMap();
 
 async function loadUsers() {
   for (const p of PEOPLE) {
     let u = await store.users.get(p.id);
+    const envPin = /^\d{4,8}$/.test(p.pin || '') && !(PROD && LEAKED_PINS.includes(p.pin)) ? p.pin : null;
     if (!u) {
       const salt = crypto.randomBytes(16).toString('hex');
-      u = await store.users.create({ _id: p.id, name: p.name, pinSalt: salt, pinHash: hashPin(p.pin, salt) });
+      // PIN na diya ho to koi bhi andaza na laga sake (sirf Google ya baad mein env PIN)
+      u = await store.users.create({ _id: p.id, name: p.name, pinSalt: salt, pinHash: hashPin(envPin || crypto.randomBytes(16).toString('hex'), salt) });
+    } else if (PROD && u.pinHash && LEAKED_PINS.some((x) => pinOk(u, x))) {
+      if (envPin) { // naya PIN env se: purane sab login (tokens) bhi band
+        const salt = crypto.randomBytes(16).toString('hex');
+        u = await store.users.update(p.id, { pinSalt: salt, pinHash: hashPin(envPin, salt) });
+        console.log(`${p.id}: public PIN hata kar env wala PIN laga diya`);
+      } else { pinLocked.add(p.id); console.error(`KHATRA: ${p.id} ka PIN abhi bhi public wala hai. PIN login band. App se PIN badlo ya PIN_${p.id.toUpperCase()} env lagao.`); }
     }
     if (!u.username) u = (await store.users.update(p.id, { username: p.id })) || u; // purane accounts ka username = id
     users.set(p.id, u);
@@ -92,8 +134,9 @@ const isMember = (id) => IDS.includes(id); // Aizaz-Abdullah wala dosti khata (a
 const RESERVED = new Set(['admin', 'root', 'support', 'help', 'dosti', 'khata', 'dostikhata', 'ezox', 'api', 'system', 'official', 'bazario']);
 const normUser = (s) => String(s || '').trim().replace(/^@/, '').toLowerCase();
 const userOk = (s) => /^[a-z][a-z0-9_.]{2,19}$/.test(s) && !/[_.]{2}/.test(s) && !/[_.]$/.test(s) && !RESERVED.has(s);
-const userTaken = (s, exceptId) => [...users.values()].some((u) => u.username === s && u._id !== exceptId);
-const byGoogle = (sub) => [...users.values()].find((u) => u.googleSub === sub) || null;
+const userTaken = (s, exceptId) => { const id = users.byName.get(s); return !!id && id !== exceptId; };
+const byGoogle = (sub) => users.get(users.bySub.get(sub)) || null;
+const byUsername = (s) => users.get(users.byName.get(s)) || null;
 function freshUsername(name) {
   let base = String(name || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '').slice(0, 14);
   if (!/^[a-z]/.test(base) || base.length < 3) base = 'user';
@@ -124,20 +167,48 @@ const profileOf = (u) => ({
   legacy: !!u.pinHash,
   member: isMember(u._id),
 });
-// Naya account jis mein kuch likha hi nahi (na account, na len-den, na log)
+// Naya account jis mein kuch likha hi nahi (na account, na len-den, na log, na koi khata/group, na koi entry)
+// (Pehle sirf Mera Hisaab dekha jata tha: jis ke sirf dosti khate the woh "khaali" samjha ja kar mit jata tha.)
 async function emptyAccount(u) {
   if (u.pinHash || isMember(u._id)) return false;
-  const [a, t, c] = await Promise.all([store.accounts.all({ owner: u._id }), store.ptx.all({ owner: u._id }), store.contacts.all({ owner: u._id })]);
-  return !a.length && !t.length && !c.length;
+  if (myKhatas(u._id).length) return false;
+  const [a, t, c, e, inv] = await Promise.all([
+    store.accounts.find({ owner: u._id }), store.ptx.find({ owner: u._id }), store.contacts.find({ owner: u._id }),
+    store.entries.find({ createdBy: u._id }), store.invites.find({ from: u._id, status: 'pending' }),
+  ]);
+  return !a && !t && !c && !e && !inv;
 }
+// Asli tareekh (2026-02-31 jaisi ghalat nahi), warna mahine ka hisaab bigar jata
+const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && (() => { const t = Date.parse(s + 'T00:00:00Z'); return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === s; })();
 const cleanName = (s) => String(s || '').replace(/[<>]/g, '').trim().slice(0, 40);
 
 /* ---- khate: har do dost ka ek khata. Purana Aizaz-Abdullah wala = k_legacy ---- */
 const LEGACY_K = 'k_legacy';
-const khatas = new Map();
+// Khate memory mein, saath mein "kis bande ke khate" aur "is jodi ka khata" ki fehrist
+// (pehle har request par saare khate ek ek kar ke dekhe jate the: log barhne par server dheema)
+class KhataMap extends Map {
+  constructor() { super(); this.byUser = new Map(); this.byPair = new Map(); }
+  #drop(id) {
+    const o = super.get(id);
+    if (!o) return;
+    for (const m of o.members || []) this.byUser.get(m)?.delete(id);
+    if (o.pair && this.byPair.get(o.pair) === id) this.byPair.delete(o.pair);
+  }
+  set(id, k) {
+    this.#drop(id);
+    super.set(id, k);
+    for (const m of k.members || []) { if (!this.byUser.has(m)) this.byUser.set(m, new Set()); this.byUser.get(m).add(id); }
+    if (k.pair) this.byPair.set(k.pair, id);
+    return this;
+  }
+  delete(id) { this.#drop(id); return super.delete(id); }
+  of(me) { return [...(this.byUser.get(me) || [])].map((id) => super.get(id)).filter(Boolean); }
+  pairOf(a, b) { const k = super.get(this.byPair.get(pairKey(a, b))); return k && k.type !== 'group' ? k : null; }
+}
+const khatas = new KhataMap();
 const kOf = (row) => row?.khataId || LEGACY_K; // purani entries par khataId nahi
 const pairKey = (a, b) => [a, b].sort().join(':');
-const myKhatas = (me) => [...khatas.values()].filter((k) => k.members.includes(me));
+const myKhatas = (me) => khatas.of(me);
 const inKhata = (k, me) => !!k && k.members.includes(me);
 async function loadKhatas() {
   for (const k of await store.khatas.all()) khatas.set(k._id, k);
@@ -148,9 +219,17 @@ async function loadKhatas() {
 }
 async function khataBetween(a, b, by) {
   const pk = pairKey(a, b);
-  const ex = [...khatas.values()].find((k) => k.pair === pk && !isGroup(k));
+  const ex = khatas.pairOf(a, b);
   if (ex) return { k: ex, created: false };
-  const k = await store.khatas.create({ _id: 'k_' + crypto.randomBytes(9).toString('hex'), members: [a, b], pair: pk, createdBy: by, nicknames: {} });
+  let k;
+  try { k = await store.khatas.create({ _id: 'k_' + crypto.randomBytes(9).toString('hex'), members: [a, b], pair: pk, createdBy: by, nicknames: {} }); }
+  catch (e) { // dono ne ek hi waqt QR/link khola: doosri koshish wala khata pehle se ban chuka
+    if (e?.code !== 11000) throw e;
+    k = await store.khatas.find({ pair: pk });
+    if (!k) throw e;
+    khatas.set(k._id, k);
+    return { k, created: false };
+  }
   khatas.set(k._id, k);
   return { k, created: true };
 }
@@ -171,7 +250,7 @@ function khataView(k, me) {
 // Token PIN se juda hai: PIN badlo to purane sab login khud band. Har token 180 din chalta hai (app khud naya leti rehti hai).
 const TOKEN_DAYS = 180;
 // Purane accounts ka token PIN se juda; naye accounts ka tokenKey se
-const keyOfUser = (u) => u.pinHash || u.tokenKey || '';
+const keyOfUser = (u) => (u.pinHash || u.tokenKey || '') + (u.tokenGen ? ':' + u.tokenGen : ''); // tokenGen badla = purane sab login band
 const sign = (u, exp) => crypto.createHmac('sha256', SECRET).update(exp ? `${u._id}:${keyOfUser(u)}:${exp}` : `${u._id}:${keyOfUser(u)}`).digest('hex');
 const tokenFor = (u) => { const exp = Math.floor(Date.now() / 1000) + TOKEN_DAYS * 86400; return `${u._id}.${exp}.${sign(u, exp)}`; };
 const LEGACY_UNTIL = Date.parse('2027-02-01T00:00:00Z'); // purane (bina muddat) tokens sirf tab tak, app inhein khud badal deti hai
@@ -189,6 +268,13 @@ function userFromToken(tok) {
   return null;
 }
 const tokenExp = (tok) => { const p = String(tok || '').split('.'); return p.length === 3 ? Number(p[1]) : 0; };
+// PIN check bina server roke (scryptSync 0.1 CPU par ~1 second sab requests rok deta tha)
+const scryptA = (pin, salt) => new Promise((ok, no) => crypto.scrypt(String(pin), salt, 32, (e, k) => (e ? no(e) : ok(k))));
+const pinOkAsync = async (u, pin) => {
+  const a = await scryptA(pin, u.pinSalt);
+  const b = Buffer.from(u.pinHash, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+};
 const pinOk = (u, pin) => {
   const a = Buffer.from(hashPin(pin, u.pinSalt), 'hex');
   const b = Buffer.from(u.pinHash, 'hex');
@@ -215,28 +301,31 @@ function fail(key) {
 app.get('/api/health', (_req, res) => res.json({ ok: true, store: store.kind }));
 app.get('/api/people', (_req, res) => res.json({ people: publicPeople() }));
 
-app.post('/api/login', (req, res) => {
+app.post('/api/login', async (req, res, next) => { try {
   const id = String(req.body?.user || '');
   const u = users.get(id);
-  const key = `${req.ip}:${id}`;
+  const key = `${clientIp(req)}:${id}`;
   if (!u || !u.pinHash) return res.status(400).json({ error: 'Account chunein.' });
+  if (pinLocked.has(id)) return res.status(403).json({ error: 'Is account ka PIN login hifazat ke liye band hai. Google se login karein.' });
   if (limited(key)) return res.status(429).json({ error: 'Bohat dafa ghalat PIN. 10 minute baad koshish karein.' });
   if (acctLocked(id)) return res.status(429).json({ error: 'Is account par bohat ghalat koshishein hui hain. 1 ghante baad koshish karein.' });
-  if (!pinOk(u, String(req.body?.pin || '').slice(0, 12))) {
+  if (!(await pinOkAsync(u, String(req.body?.pin || '').slice(0, 12)))) {
     fail(key); acctFail(id);
     return res.status(401).json({ error: 'PIN ghalat hai. Dobara likhein.' });
   }
   tries.delete(key);
   res.json({ token: tokenFor(u), me: u._id, people: publicPeople(), profile: profileOf(u) });
-});
+} catch (e) { next(e); } });
 
 /* ---------------- Google / bina login ---------------- */
 app.get('/api/auth/config', (_req, res) => res.json({ googleClientId: google.clientId }));
-const guestHits = new Map(); setInterval(() => guestHits.clear(), 3600e3).unref();
+const guestHits = new Map(); let guestAll = 0; setInterval(() => { guestHits.clear(); guestAll = 0; }, 3600e3).unref();
 app.post('/api/auth/guest', async (req, res, next) => {
   try {
-    const n = (guestHits.get(req.ip) || 0) + 1; guestHits.set(req.ip, n);
-    if (n > 10) return res.status(429).json({ error: 'Bohat naye account ban gaye. Thori der baad.' });
+    const ip = clientIp(req);
+    const n = (guestHits.get(ip) || 0) + 1; guestHits.set(ip, n);
+    // Ek IP se 10, aur poori app mein ek ghante mein had (koi lakhon khaali accounts bana kar database na bhar de)
+    if (n > 10 || ++guestAll > Number(process.env.GUEST_PER_HOUR || 2000)) return res.status(429).json({ error: 'Bohat naye account ban gaye. Thori der baad, ya Google se login karo.' });
     const u = await newUser({ name: 'Mehmaan', guest: true });
     res.status(201).json({ token: tokenFor(u), me: u._id, people: publicPeople(), profile: profileOf(u) });
   } catch (e) { next(e); }
@@ -264,29 +353,44 @@ function balanceLine(balance, me) {
     ? `Abhi aap ne ${nameOf(balance.to)} ko ${rsTxt(balance.amount)} dene hain.`
     : `Abhi ${nameOf(balance.from)} ne aap ko ${rsTxt(balance.amount)} dene hain.`;
 }
+// Ek kaam sirf ek dafa (cron ping aur andar ka timer ek saath chalein to bhi notification do dafa na jaye):
+// pehle key banane ki koshish; key pehle se ho (duplicate) to kaam ho chuka.
 async function once(key, fn) {
-  if (await store.meta.get(key)) return false;
-  await store.meta.create({ _id: key, value: new Date().toISOString() });
+  try { await store.meta.create({ _id: key, value: new Date().toISOString() }); }
+  catch (e) { if (e?.code === 11000) return false; throw e; }
   await fn();
   return true;
 }
 
-async function runReminders(now, force) {
+// Sirf un khaton ka hisaab jin ke kisi bande ne notifications on ki hain, aur ek waqt mein thore thore (memory na bhare)
+async function* booksFor() {
+  const subbed = new Set(await store.subs.users());
+  const list = [...khatas.values()].filter((k) => k.members.some((m) => subbed.has(m)));
+  for (let i = 0; i < list.length; i += 50) {
+    const part = list.slice(i, i + 50);
+    const rows = await store.entries.inKhatas(part.map((k) => k._id));
+    const byK = new Map();
+    for (const r of rows) { const k = kOf(r); if (!byK.has(k)) byK.set(k, []); byK.get(k).push(r); }
+    for (const k of part) {
+      const kr = byK.get(k._id) || [];
+      yield { k, rows: kr, ledger: isGroup(k) ? null : computeLedger(kr, k.members), pairs: isGroup(k) ? groupLedger(kr, k.members).pairs : null };
+    }
+  }
+}
+let remindBusy = null; // ek waqt mein ek hi reminder run
+function runReminders(now, force) {
+  if (!remindBusy) remindBusy = runRemindersNow(now, force).finally(() => { remindBusy = null; });
+  return remindBusy;
+}
+async function runRemindersNow(now, force) {
   const t = pkNow(now);
   const done = [];
-  const rows = await store.entries.all();
-  const byK = new Map();
-  for (const r of rows) { const k = kOf(r); if (!byK.has(k)) byK.set(k, []); byK.get(k).push(r); }
-  const books = [...khatas.values()].map((k) => {
-    const kr = byK.get(k._id) || [];
-    return { k, rows: kr, ledger: isGroup(k) ? null : computeLedger(kr, k.members), pairs: isGroup(k) ? groupLedger(kr, k.members).pairs : null };
-  });
 
   // Raat 10 baje: aaj ka hisaab (har bande ko ek hi notification, sab khaton ka)
   if (force === 'daily' || t.mins >= 21 * 60 + 45) {
     const ran = await once(`daily:${t.date}`, async () => {
       const per = new Map();
-      for (const b of books) {
+      for await (const b of booksFor()) {
         const n = b.rows.filter((r) => r.date === t.date && (isGroup(b.k) || r.type !== 'expense' || Number(r.shares?.[other(r.paidBy, b.k.members)] || 0) > 0)).length;
         for (const m of b.k.members) {
           if (!users.has(m)) continue; // sirf-naam wale log
@@ -297,6 +401,7 @@ async function runReminders(now, force) {
           per.set(m, x);
         }
       }
+      const jobs = [];
       for (const [me, x] of per) {
         let line;
         if (!x.open.length) line = 'Sab hisaab barabar hai.';
@@ -309,16 +414,19 @@ async function runReminders(now, force) {
         const body = x.n
           ? `Aaj ${x.n} ${x.n === 1 ? 'entry' : 'entries'} likhi gayi. ${line}`
           : `Aaj koi kharcha ya len-den hua? Abhi likh lo. ${line}`;
-        await push.notify(me, { title: 'Aaj ka hisaab', body, tag: 'daily', url: '/' });
+        jobs.push([me, body]);
       }
+      // Ek ek kar ke nahi, 20 ek saath (hazaron logon ko bhi jaldi)
+      await pool(jobs, 20, ([me, body]) => push.notify(me, { title: 'Aaj ka hisaab', body, tag: 'daily', url: '/' }));
     });
     if (ran) done.push('daily');
   }
 
   // Har mahine 1 se 5 tareekh: pichla hisaab clear karo (har khata alag)
-  if (force === 'monthly' || (t.day >= 1 && t.day <= 5 && t.mins >= 9 * 60 && t.mins < 21 * 60)) {
+  // (Din mein ek hi dafa poora scan: pehle har 5 minute sab entries parhi jati thin)
+  if (force === 'monthly' || (t.day >= 1 && t.day <= 5 && t.mins >= 9 * 60 && t.mins < 21 * 60 && !(await store.meta.get(`monthly-scan:${t.date}`)))) {
     let any = false;
-    for (const b of books) {
+    for await (const b of booksFor()) {
       if (!b.ledger) continue; // group: roz wali notification kaafi
       const due = dueBefore(b.ledger, t.month);
       if (!(due.amount > 0)) continue;
@@ -329,6 +437,7 @@ async function runReminders(now, force) {
       });
       any = any || ran;
     }
+    if (!force) await once(`monthly-scan:${t.date}`, async () => {}).catch(() => {});
     if (any) done.push('monthly');
   }
   return { at: t, done };
@@ -338,6 +447,7 @@ async function runReminders(now, force) {
 
 app.all('/api/cron/tick', async (req, res, next) => {
   try {
+    if (process.env.CRON_SECRET && !safeEq(req.get('x-cron-key') || '', process.env.CRON_SECRET)) return res.status(401).json({ error: 'nahi' });
     // Test ke liye: sirf secret ke saath waqt badal sakte hain
     const isTest = !PROD && safeEq(req.get('x-cron-key') || '', SECRET); // waqt badalna sirf local test mein
     const now = isTest && req.query.now ? new Date(req.query.now) : new Date();
@@ -350,7 +460,7 @@ hookRoutes(app, store, { users: IDS, prod: PROD, onMine: (me) => broadcast('mine
 
 // Is ke baad har cheez ke liye login zaroori
 app.use('/api', (req, res, next) => {
-  let u = userFromToken(req.get('x-khata-token') || (req.path.startsWith('/files/') ? req.query.t : ''));
+  let u = userFromToken(req.get('x-khata-token')); // token URL mein kabhi nahi (logs / history mein chala jata)
   if (!u && req.path === '/stream' && req.query.s) { // stream ticket
     const [id, exp, sig] = String(req.query.s).split('.');
     if (users.get(id) && Number(exp) > Date.now() / 1000 && safeEq(sig, ticketSig(id, exp))) u = users.get(id);
@@ -362,6 +472,16 @@ app.use('/api', (req, res, next) => {
 
 /* ---------------- mera account ---------------- */
 app.get('/api/account', (req, res) => res.set('Cache-Control', 'no-store').json(profileOf(users.get(req.me))));
+// Sab phones se log out (phone gum ho jaye): purane sab tokens band, is phone ko naya token
+app.post('/api/account/logout-all', async (req, res, next) => {
+  try {
+    const u = users.get(req.me);
+    const updated = await store.users.update(u._id, { tokenGen: (u.tokenGen || 0) + 1 });
+    users.set(u._id, updated);
+    for (const r of [...(streams.get(u._id) || [])]) r.end(); // baqi phones ka live connection bhi band
+    res.json({ token: tokenFor(updated) });
+  } catch (e) { next(e); }
+});
 // Is account se Google jodo. Agar yeh Google pehle se kisi aur account se juda hai to 409: app poochegi kya karna hai.
 app.post('/api/account/google', async (req, res, next) => {
   try {
@@ -416,6 +536,8 @@ function readCode(code, kind) {
   if (!safeEq(m[4], codeSig(m[1], m[2], m[3])) || (['q', 'l'].includes(kind) && !users.has(m[2]))) return { error: 'Yeh code sahi nahi.' };
   return { id: m[2] };
 }
+// Dawat ke links hamesha apni asli site ke (Host header badal kar koi aur site ka link na banwa sake)
+const baseUrl = (req) => (process.env.PUBLIC_URL || (PROD ? 'https://dosti-khata.onrender.com' : `${req.protocol}://${req.get('host')}`)).replace(/\/$/, '');
 const asks = new Map(); setInterval(() => asks.clear(), 3600e3).unref();
 const tooMany = (me) => { const n = (asks.get(me) || 0) + 1; asks.set(me, n); return n > 40; };
 async function closeInvites(a, b, status) {
@@ -444,13 +566,13 @@ app.post('/api/khatas/join', async (req, res, next) => { // QR scan: foran khata
 });
 app.post('/api/khatas/link', (req, res) => {
   const code = makeCode('l', req.me, 7 * 86400);
-  res.json({ code, url: `${req.protocol}://${req.get('host')}/?k=${encodeURIComponent(code)}` });
+  res.json({ code, url: `${baseUrl(req)}/?k=${encodeURIComponent(code)}` });
 });
 app.post('/api/khatas/link/info', (req, res) => {
   const c = readCode(req.body?.code, 'l');
   if (c.error) return res.status(400).json({ error: c.error });
   if (c.id === req.me) return res.status(400).json({ error: 'Yeh aap ka apna link hai. Dost ko bhejo.' });
-  const ex = [...khatas.values()].find((k) => k.pair === pairKey(req.me, c.id));
+  const ex = khatas.pairOf(req.me, c.id);
   res.json({ from: publicUser(c.id), existing: ex ? ex._id : null });
 });
 app.post('/api/khatas/link/accept', async (req, res, next) => { // link khol kar "haan": khata shuru
@@ -465,10 +587,10 @@ app.post('/api/khatas/request', async (req, res, next) => { // username se reque
   try {
     if (tooMany(req.me)) return res.status(429).json({ error: 'Bohat requests. Thori der baad.' });
     const name = normUser(req.body?.username);
-    const to = [...users.values()].find((u) => u.username === name);
+    const to = byUsername(name);
     if (!to) return res.status(404).json({ error: `@${name || '...'} naam ka koi account nahi mila.` });
     if (to._id === req.me) return res.status(400).json({ error: 'Yeh aap ka apna username hai.' });
-    const ex = [...khatas.values()].find((k) => k.pair === pairKey(req.me, to._id));
+    const ex = khatas.pairOf(req.me, to._id);
     if (ex) return res.json({ khata: khataView(ex, req.me), exists: true });
     // Us ne pehle hi mujhe request bheji hui hai? To seedha khata
     if ((await store.invites.all({ from: to._id, to: req.me, status: 'pending' })).some((i) => !i.group)) return res.json(await startKhata(req.me, to._id));
@@ -521,10 +643,10 @@ const GROUP_MAX = 50;
 const isGroup = (k) => k?.type === 'group';
 const ghostOf = (k, id) => (k?.ghosts || []).find((g) => g.id === id);
 const nameIn = (k, id) => ghostOf(k, id)?.name || nameOf(id);
-const rowsOfK = async (k) => (await store.entries.all()).filter((r) => kOf(r) === k._id);
+const rowsOfK = (k) => store.entries.inKhatas([k._id]);
 async function saveK(k, patch) { const u = await store.khatas.update(k._id, patch); khatas.set(k._id, u); return u; }
 const tellK = (k) => broadcast('khatas', { at: Date.now() }, k.members.filter((m) => users.has(m)));
-const isFriend = (a, b) => [...khatas.values()].some((k) => !isGroup(k) && k.pair === pairKey(a, b));
+const isFriend = (a, b) => !!khatas.pairOf(a, b);
 async function memberBalanced(k, id) {
   const gl = groupLedger(await rowsOfK(k), k.members);
   return !gl.pairs.some((b) => b.from === id || b.to === id);
@@ -552,23 +674,32 @@ async function replaceMember(k, oldId, newId) {
     pending: (k.pending || []).filter((p) => p.id !== newId),
   });
 }
-function cleanGroup(body, who, k) {
+// prev: purani entry (badalte waqt). Jo banda group chhor chuka, us ka purana hissa bhi entry badalne par chalta rahe.
+function cleanGroup(body, who, k, prev) {
   const type = body.type === 'payment' ? 'payment' : 'expense';
   const amount = Math.round(Number(body.amount) * 100) / 100;
   if (!(amount > 0) || amount > 1e9) throw new Error('Raqam sahi likhein.');
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || '')) ? body.date : new Date().toISOString().slice(0, 10);
+  const date = isDay(body.date) ? body.date : pkNow().date; // tareekh na ho to Pakistan ki aaj (UTC wali kal/parson ho sakti thi)
   const note = String(body.note || '').replace(/[<>]/g, '').slice(0, 120).trim();
   const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.time || '')) ? body.time : undefined;
   const base = { type, amount, date, time, note, updatedBy: who };
+  const was = new Set(prev ? [prev.paidBy, prev.from, prev.to, ...Object.keys(prev.shares || {})].filter(Boolean) : []);
+  const inG = (id) => typeof id === 'string' && (k.members.includes(id) || was.has(id));
+  // Koi member doosron ke beech jhoota karz na likh sake: apna diya kharcha / apni payment. Admin sab ka likh sakta hai.
+  const admin = k.admin === who;
   if (type === 'payment') {
-    if (!k.members.includes(body.from) || !k.members.includes(body.to) || body.from === body.to) throw new Error('Kis ne kis ko diye? chunein.');
+    if (!inG(body.from) || !inG(body.to) || body.from === body.to) throw new Error('Kis ne kis ko diye? chunein.');
+    if (!admin && body.from !== who && body.to !== who) throw new Error('Sirf woh payment likh sakte ho jis mein aap ne diye ya aap ko mile. Baqi admin likhe.');
     return { ...base, category: 'payment', from: body.from, to: body.to };
   }
-  if (!k.members.includes(body.paidBy)) throw new Error('Kis ne pay kiya? chunein.');
+  if (!inG(body.paidBy)) throw new Error('Kis ne pay kiya? chunein.');
+  if (!admin && body.paidBy !== who) throw new Error('Sirf apna diya hua kharcha likh sakte ho. Kisi aur ka admin likhe.');
   const shares = {};
   let sum = 0;
-  for (const [id, v] of Object.entries(body.shares || {})) {
-    if (!k.members.includes(id)) throw new Error('Hissa sirf group ke logon ka.');
+  const given = body.shares && typeof body.shares === 'object' && !Array.isArray(body.shares) ? body.shares : {};
+  if (Object.keys(given).length > GROUP_MAX + 10) throw new Error('Hissa sirf group ke logon ka.');
+  for (const [id, v] of Object.entries(given)) {
+    if (!inG(id)) throw new Error('Hissa sirf group ke logon ka.');
     const n = Math.round(Number(v) * 100) / 100;
     if (!(n >= 0)) throw new Error('Hissa sahi likhein.');
     if (n > 0) { shares[id] = n; sum += n; }
@@ -578,10 +709,18 @@ function cleanGroup(body, who, k) {
   const CATS = ['khana', 'chai', 'sauda', 'program', 'petrol', 'kiraya', 'ghar', 'bill', 'salon', 'kapray', 'dawai', 'ticket', 'other'];
   return { ...base, category: CATS.includes(body.category) ? body.category : 'other', paidBy: body.paidBy, split: body.split === 'custom' ? 'custom' : 'equal', shares };
 }
+// Kaam thore thore ek saath (n tak), ghalti ho to baqi chalte rahein
+async function pool(items, n, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (i < items.length) { const x = items[i++]; try { await fn(x); } catch { /* ek ki ghalti baqi na roke */ } }
+  }));
+}
 async function tellGroup(k, row, action, me) {
   try {
     const by = nameIn(k, me);
     const note = row.note ? `: ${row.note}` : '';
+    const jobs = [];
     for (const m of k.members) {
       if (m === me || !users.has(m)) continue;
       let line;
@@ -594,8 +733,9 @@ async function tellGroup(k, row, action, me) {
         line = row.to === m ? `${nameIn(k, row.from)} ne aap ko ${rsTxt(row.amount)} diye${note}` : `Aap ki taraf se ${nameIn(k, row.to)} ko ${rsTxt(row.amount)}${note}`;
       }
       const title = { create: `${k.name}: ${by} ne nayi entry likhi`, update: `${k.name}: ${by} ne entry badli`, delete: `${k.name}: ${by} ne entry hata di` }[action];
-      await push.notify(m, { title, body: line, tag: 'entry-' + (row.clientId || row._id), url: '/?khata=' + k._id });
+      jobs.push({ m, title, body: line });
     }
+    await pool(jobs, 10, (j) => push.notify(j.m, { title: j.title, body: j.body, tag: 'entry-' + (row.clientId || row._id), url: '/?khata=' + k._id }));
   } catch (e) { console.error('Group notify nahi hua:', e.message); }
 }
 
@@ -651,7 +791,7 @@ app.post('/api/groups/:id/link', (req, res) => { // group ka link / QR (7 din). 
   const ghost = req.body?.ghost && ghostOf(k, req.body.ghost) && !ghostOf(k, req.body.ghost).claimedBy ? req.body.ghost : null;
   if (ghost && k.admin !== req.me) return res.status(403).json({ error: 'Sirf admin.' });
   const code = ghost ? makeCode('c', `${k._id}-${ghost}`, 7 * 86400) : makeCode('j', k._id, 7 * 86400);
-  res.json({ code, url: `${req.protocol}://${req.get('host')}/?k=${encodeURIComponent(code)}` });
+  res.json({ code, url: `${baseUrl(req)}/?k=${encodeURIComponent(code)}` });
 });
 function readGroupCode(code) {
   const kind = String(code || '').slice(0, 1);
@@ -683,6 +823,7 @@ app.post('/api/groups/join', async (req, res, next) => {
       return res.json({ khata: khataView(k, req.me), member: true });
     }
     if (k.members.length >= GROUP_MAX) return res.status(400).json({ error: 'Group bhar gaya hai.' });
+    if ((k.pending || []).length >= 100) return res.status(429).json({ error: 'Is group mein bohat darkhwastein pari hain. Admin se kaho.' });
     if (!(k.pending || []).some((p) => p.id === req.me)) k = await saveK(k, { pending: [...(k.pending || []), { id: req.me, at: new Date().toISOString() }] });
     tellK(k);
     push.notify(k.admin, { title: `${k.name}: join ki darkhwast`, body: `${nameOf(req.me)} (@${users.get(req.me)?.username}) group mein aana chahta hai.`, tag: 'gpend-' + k._id, url: '/?khata=' + k._id }).catch(() => {});
@@ -766,12 +907,13 @@ app.use(['/api/ai', '/api/me/hook'], (req, res, next) => {
 });
 
 /* ---------------- real-time (Server-Sent Events) ---------------- */
-const streams = new Set(); // { res, me }
+const streams = new Map(); // userId -> Set(res): bhejna sirf un ko, sab connections par loop nahi
 function broadcast(event, data, onlyUser) {
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   const to = Array.isArray(onlyUser) ? onlyUser : onlyUser ? [onlyUser] : [];
-  for (const s of streams) if (to.includes(s.me)) s.res.write(msg); // sirf jin ka kaam hai
+  for (const id of new Set(to)) for (const r of streams.get(id) || []) r.write(msg);
 }
+setInterval(() => { for (const set of streams.values()) for (const r of set) r.write(': ping\n\n'); }, 25000).unref(); // sab ke liye ek hi timer
 // Live stream ka ticket: 10 minute ka, sirf stream ke liye (asal login token URL / logs mein na jaye)
 const ticketSig = (id, exp) => crypto.createHmac('sha256', SECRET).update(`stream:${id}:${keyOfUser(users.get(id) || {})}:${exp}`).digest('hex');
 app.post('/api/stream/ticket', (req, res) => { const exp = Math.floor(Date.now() / 1000) + 600; res.json({ ticket: `${req.me}.${exp}.${ticketSig(req.me, exp)}` }); });
@@ -779,19 +921,18 @@ app.get('/api/stream', (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
   res.flushHeaders();
   res.write(`retry: 3000\nevent: hello\ndata: {}\n\n`);
-  const entry = { res, me: req.me };
+  let set = streams.get(req.me);
+  if (!set) streams.set(req.me, (set = new Set()));
   // Ek bande ke zyada se zyada 8 khule connection (purana band)
-  const mineS = [...streams].filter((s) => s.me === req.me);
-  if (mineS.length >= 8) { mineS[0].res.end(); streams.delete(mineS[0]); }
-  streams.add(entry);
-  const ping = setInterval(() => res.write(': ping\n\n'), 20000);
-  req.on('close', () => { clearInterval(ping); streams.delete(entry); });
+  if (set.size >= 8) { const old = set.values().next().value; set.delete(old); old.end(); }
+  set.add(res);
+  req.on('close', () => { set.delete(res); if (!set.size && streams.get(req.me) === set) streams.delete(req.me); });
 });
 
 /* ---------------- Mera Hisaab (sirf apna) ---------------- */
 // Doosre bande ko is ki khabar nahi jati; sirf apne doosre phone ko "change" (taake wahan bhi update ho)
 hookAdminRoutes(app, store); // /api/me/hook pehle, warna /api/me/:col use pakad leta hai
-personalRoutes(app, store, (me) => broadcast('mine', { at: Date.now() }, me));
+personalRoutes(app, store, (me) => broadcast('mine', { at: Date.now() }, me), (req, res, body) => sendTagged(req, res, body), { overQuota: (me) => overQuota(me, 'write', 3000), userErr });
 
 /* ---------------- AI: bol kar / likh kar entry ---------------- */
 // AI sirf form bharne ki tajweez deta hai. Yahan se kuch save nahi hota.
@@ -800,7 +941,7 @@ app.get('/api/ai/status', (_req, res) => res.json({ enabled: ai.enabled }));
 const liveRates = process.env.RATES_FAKE // sirf local test ke liye
   ? { get: async () => ({ rates: JSON.parse(process.env.RATES_FAKE), sources: { USDT: 'Binance P2P' }, at: Date.now() }) }
   : createRates();
-app.get('/api/rates', async (_req, res, next) => { try { res.set('Cache-Control', 'no-store'); res.json(await liveRates.get()); } catch (e) { next(e); } });
+app.get('/api/rates', async (_req, res, next) => { try { res.set('Cache-Control', 'private, max-age=60'); res.json(await liveRates.get()); } catch (e) { next(e); } }); // 1 minute phone khud yaad rakhe
 app.post('/api/ai/parse', async (req, res, next) => {
   try {
     const { audio, mime, text, today } = req.body || {};
@@ -813,6 +954,7 @@ app.post('/api/ai/parse', async (req, res, next) => {
     res.json(await ai.parse({ me: req.me, otherId, names, audio, mime, text, today: day }));
   } catch (e) { e.status = e.status || 500; next(e); }
 });
+
 
 /* ---------------- push ---------------- */
 app.get('/api/push/key', (_req, res) => res.json({ publicKey: push.publicKey }));
@@ -854,7 +996,7 @@ async function tellOther(row, action, me, act) {
     if (row.note) line += `: ${row.note}`;
     if (action === 'update' && act?.changes?.length) line = `${row.note || 'Entry'}: ${changeText(act.changes, to)}`;
     if (action === 'delete') line = `${row.note || 'Entry'} (${rsTxt(shareOf(snapshot(row), IDS))}) hata di`;
-    const ledger = computeLedger((await store.entries.all()).filter((r) => kOf(r) === k._id), IDS);
+    const ledger = computeLedger(await rowsOfK(k), IDS);
     const title = { create: `${by} ne nayi entry likhi`, update: `${by} ne entry badli`, delete: `${by} ne entry delete ki` }[action];
     await push.notify(to, { title, body: `${line}. ${balanceLine(ledger.balance, to)}`, tag: 'entry-' + (row.clientId || row._id), url: '/?khata=' + k._id });
   } catch (e) { console.error('Notify nahi hua:', e.message); }
@@ -903,25 +1045,31 @@ app.post('/api/pin', async (req, res, next) => {
     const { oldPin, newPin } = req.body || {};
     const key = 'pin:' + req.me;
     if (limited(key)) return res.status(429).json({ error: 'Bohat dafa ghalat. 10 minute baad.' });
-    if (!pinOk(u, String(oldPin || '').slice(0, 12))) { fail(key); return res.status(400).json({ error: 'Purana PIN ghalat hai.' }); }
-    if (!/^\d{4,8}$/.test(String(newPin || ''))) return res.status(400).json({ error: 'Naya PIN 4 se 8 hindson ka ho (6 behtar hai).' });
+    if (!(await pinOkAsync(u, String(oldPin || '').slice(0, 12)))) { fail(key); return res.status(400).json({ error: 'Purana PIN ghalat hai.' }); }
+    if (!/^\d{6,8}$/.test(String(newPin || ''))) return res.status(400).json({ error: 'Naya PIN 6 se 8 hindson ka ho.' });
+    if (LEAKED_PINS.includes(String(newPin))) return res.status(400).json({ error: 'Yeh PIN nahi chalega. Koi aur rakho.' });
     if (/^(\d)\1+$/.test(String(newPin)) || '0123456789'.includes(String(newPin)) || '9876543210'.includes(String(newPin))) return res.status(400).json({ error: 'Itna aasaan PIN nahi (1111, 1234). Koi aur rakho.' });
     const salt = crypto.randomBytes(16).toString('hex');
-    const updated = await store.users.update(u._id, { pinSalt: salt, pinHash: hashPin(newPin, salt) });
+    const updated = await store.users.update(u._id, { pinSalt: salt, pinHash: (await scryptA(newPin, salt)).toString('hex') });
     users.set(u._id, updated);
+    pinLocked.delete(u._id);
     res.json({ token: tokenFor(updated) });
   } catch (e) { next(e); }
 });
 
 /* ---------------- entries ---------------- */
+// Hamari apni "ghalat data" wali ghalti = 400 (message dikhao). Code ki ghalti = 500 (andar ki baat bahar na jaye).
+function userErr(e) { return  (e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError || e?.name === 'CastError' || e?.name === 'MongoServerError' ? 500 : 400); }
+// Roz ki had (har bande ki): koi khaali accounts bana kar database / screenshots ki jagah na bhar de
+const quota = new Map(); setInterval(() => quota.clear(), 24 * 3600e3).unref();
+const overQuota = (me, kind, max) => { const k = `${me}:${kind}`; const n = (quota.get(k) || 0) + 1; quota.set(k, n); return n > max; };
 const round = (n) => Math.round(Number(n) * 100) / 100;
-const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
 
 function clean(body, who, IDS) {
   const type = ['payment', 'loan'].includes(body.type) ? body.type : 'expense';
   const amount = round(body.amount);
   if (!(amount > 0) || amount > 1e9) throw new Error('Raqam sahi likhein.');
-  const date = isDay(body.date) ? body.date : new Date().toISOString().slice(0, 10);
+  const date = isDay(body.date) ? body.date : pkNow().date;
   const note = String(body.note || '').replace(/[<>]/g, '').slice(0, 120).trim();
   const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.time || '')) ? body.time : undefined;
   const base = { type, amount, date, time, note };
@@ -994,12 +1142,26 @@ function actFor(a, me) {
   if (!before && !after) return null;
   return { ...a, before, after, changes: (a.changes || []).filter((c) => !['amount', 'split', 'parts'].includes(c.f)) };
 }
+const ACT_LIMIT = 600; // mere khaton ki aakhri itni tabdeeliyan
+// Wohi data dobara mangwaya (kuch nahi badla) to sirf "304: wohi hai" — poora data dobara net par nahi jata
+function sendTagged(req, res, body) {
+  const json = JSON.stringify(body);
+  const v = crypto.createHash('sha1').update(json).digest('base64url');
+  // Cloudflare (Render ke aage) compress karte waqt strong ETag ko W/"..." bana deta hai ya hata deta hai:
+  // is liye apna header bhi bhejo, aur W/ aur quotes ke bina milao
+  res.set({ 'Cache-Control': 'no-store', ETag: `W/"${v}"`, 'X-Khata-Ver': v, 'Content-Type': 'application/json; charset=utf-8' });
+  const sent = [req.get('x-khata-ver'), ...String(req.get('if-none-match') || '').split(',')].map((x) => String(x || '').trim().replace(/^W\//, '').replace(/"/g, ''));
+  if (sent.includes(v)) return res.status(304).end();
+  res.send(json);
+}
 app.get('/api/entries', async (req, res, next) => {
   try {
     const ks = myKhatas(req.me);
     const mineK = new Map(ks.map((k) => [k._id, k]));
+    const kids = ks.map((k) => k._id);
+    // Sirf mere khaton ki entries aur log (pehle poori app ki har entry parh kar filter hoti thi)
     const [rows, all, inc, out] = await Promise.all([
-      store.entries.all(), store.activity.recent(1000),
+      store.entries.inKhatas(kids), store.activity.recentIn(kids, ACT_LIMIT),
       store.invites.all({ to: req.me, status: 'pending' }), store.invites.all({ from: req.me, status: 'pending' }),
     ]);
     const mine = rows.filter((r) => mineK.has(kOf(r))).map((r) => (isGroup(mineK.get(kOf(r))) ? r : viewFor(r, req.me))).filter(Boolean).map((r) => ({ ...r, khataId: kOf(r) }));
@@ -1011,7 +1173,7 @@ app.get('/api/entries', async (req, res, next) => {
       incoming: inc.filter((i) => !i.group || isGroup(khatas.get(i.group))).map((i) => ({ id: String(i._id), from: publicUser(i.from), at: i.createdAt, ...(i.group ? { group: { id: i.group, name: khatas.get(i.group).name, count: khatas.get(i.group).members.length } } : {}) })),
       outgoing: out.filter((i) => !i.group).map((i) => ({ id: String(i._id), to: publicUser(i.to), at: i.createdAt })),
     };
-    res.set('Cache-Control', 'no-store').json({ me: req.me, people: publicPeople(), khatas: ks.map((k) => khataView(k, req.me)), requests, rows: mine, activity, at: Date.now() });
+    sendTagged(req, res, { me: req.me, people: publicPeople(), khatas: ks.map((k) => khataView(k, req.me)), requests, rows: mine, activity });
   }
   catch (e) { next(e); }
 });
@@ -1020,8 +1182,10 @@ app.post('/api/entries', async (req, res, next) => {
   try {
     // Offline se dobara aayi hui entry do dafa na bane
     const clientId = /^[\w-]{8,64}$/.test(String(req.body.clientId || '')) ? req.body.clientId : undefined;
-    const k = khatas.get(req.body.khataId || LEGACY_K);
+    const k = khatas.get(String(req.body.khataId || LEGACY_K));
     if (!inKhata(k, req.me)) return res.status(403).json({ error: 'Yeh khata aap ka nahi.' });
+    if (overQuota(req.me, 'write', 3000)) return res.status(429).json({ error: 'Aaj bohat entries ho gayi. Kal dobara.' });
+    if (req.body.screenshot && overQuota(req.me, 'shot', 40)) return res.status(429).json({ error: 'Aaj bohat screenshots lag gaye. Kal dobara.' });
     const data = { ...(isGroup(k) ? cleanGroup(req.body, req.me, k) : clean(req.body, req.me, k.members)), khataId: k._id };
     if (clientId) {
       const dup = await store.entries.find({ clientId });
@@ -1041,7 +1205,7 @@ app.post('/api/entries', async (req, res, next) => {
     const row = await store.entries.create({ ...data, clientId, createdBy: req.me });
     res.status(201).json(isGroup(k) ? row : viewFor(row, req.me));
     changed('create', null, row, req.me);
-  } catch (e) { e.status = e.status || 400; next(e); }
+  } catch (e) { e.status = e.status || userErr(e); next(e); }
 });
 
 // Raqam ya bhejne wala badla to "mil gaye" ki tasdeeq dobara chahiye
@@ -1062,8 +1226,11 @@ async function findEntry(key) {
 }
 async function ownEntry(req, res) {
   const row = await findEntry(req.params.id);
-  if (!row || !inKhata(khatas.get(kOf(row)), req.me)) { res.status(404).json({ error: 'Entry nahi mili.' }); return null; }
-  if (row.createdBy && row.createdBy !== req.me) {
+  const k = row && khatas.get(kOf(row));
+  if (!row || !inKhata(k, req.me)) { res.status(404).json({ error: 'Entry nahi mili.' }); return null; }
+  // Group: jis par asar ho (hissa / diya / mila) ya admin, ghalat entry delete kar sakta hai. Badalna sirf likhne wala.
+  const party = isGroup(k) && (k.admin === req.me || [row.paidBy, row.from, row.to, ...Object.keys(row.shares || {})].includes(req.me));
+  if (row.createdBy && row.createdBy !== req.me && !(req.method === 'DELETE' && party)) {
     const n = nameOf(row.createdBy);
     res.status(403).json({ error: `Ye entry ${n} ne likhi hai, sirf wohi badal sakta hai.` });
     return null;
@@ -1077,7 +1244,9 @@ app.put('/api/entries/:id', async (req, res, next) => {
     if (!row) return;
     const k = khatas.get(kOf(row));
     if (!inKhata(k, req.me)) return res.status(403).json({ error: 'Yeh khata aap ka nahi.' });
-    const data = keepConfirm(row, isGroup(k) ? cleanGroup(req.body, req.me, k) : clean(req.body, req.me, k.members));
+    if (overQuota(req.me, 'write', 3000)) return res.status(429).json({ error: 'Aaj bohat tabdeeliyan ho gayi. Kal dobara.' });
+    if (req.body.screenshot && overQuota(req.me, 'shot', 40)) return res.status(429).json({ error: 'Aaj bohat screenshots lag gaye. Kal dobara.' });
+    const data = keepConfirm(row, isGroup(k) ? cleanGroup(req.body, req.me, k, row) : clean(req.body, req.me, k.members));
     if (req.body.screenshot && data.type !== 'expense') {
       Object.assign(data, await saveShot(req.body.screenshot, req.me));
       if (hasShot(row)) await dropShot(row);
@@ -1088,14 +1257,14 @@ app.put('/api/entries/:id', async (req, res, next) => {
     const updated = await store.entries.update(String(row._id), data);
     res.json(isGroup(k) ? updated : viewFor(updated, req.me));
     changed('update', row, updated, req.me);
-  } catch (e) { e.status = e.status || 400; next(e); }
+  } catch (e) { e.status = e.status || userErr(e); next(e); }
 });
 
 // Paise lene wala tasdeeq kare: "haan, mil gaye"
 app.post('/api/entries/:id/confirm', async (req, res, next) => {
   try {
     const row = await findEntry(req.params.id);
-    if (!row) return res.status(404).json({ error: 'Entry nahi mili.' });
+    if (!row || !inKhata(khatas.get(kOf(row)), req.me)) return res.status(404).json({ error: 'Entry nahi mili.' });
     if (row.type === 'expense' || row.to !== req.me) return res.status(403).json({ error: 'Sirf paise lene wala tasdeeq kar sakta hai.' });
     if (row.confirmedAt) return res.json(row);
     const updated = await store.entries.update(String(row._id), { confirmedAt: new Date().toISOString(), confirmedBy: req.me });
@@ -1122,12 +1291,12 @@ app.delete('/api/entries/:id', async (req, res, next) => {
 app.get('/api/files/:id', async (req, res, next) => {
   try {
     if (!/^[\w-]{1,64}$/.test(req.params.id)) return res.status(404).end();
+    const owner = await store.entries.find({ fileId: req.params.id }); // pehle haq (chhota, index), phir bhari file
+    if (!owner || !inKhata(khatas.get(kOf(owner)), req.me)) return res.status(404).end();
     const f = await store.files.get(req.params.id);
     if (!f) return res.status(404).end();
-    const owner = await store.entries.find({ fileId: req.params.id });
-    if (!owner || !inKhata(khatas.get(kOf(owner)), req.me)) return res.status(404).end();
     const buf = Buffer.isBuffer(f.data) ? f.data : f.data?.buffer ? Buffer.from(f.data.buffer) : Buffer.from(String(f.data), 'base64');
-    res.set('Content-Type', /^image\/(jpeg|png|webp)$/.test(f.mime) ? f.mime : 'application/octet-stream').set('Cache-Control', 'private, max-age=31536000, immutable').send(buf);
+    res.set('Content-Type', /^image\/(jpeg|png|webp)$/.test(f.mime) ? f.mime : 'application/octet-stream').set('Cache-Control', 'private, max-age=31536000, immutable').set('Vary', 'x-khata-token').send(buf);
   } catch (e) { next(e); }
 });
 

@@ -17,7 +17,9 @@ createRoot(document.getElementById('root')).render(
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').then((reg) => {
     // Har dafa app khulne par naya version check
-    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reg.update().catch(() => {}));
+    // Naya version check: har dafa app kholne par nahi, aadhe ghante mein ek dafa
+    let lastUp = 0;
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - lastUp > 30 * 60e3) { lastUp = Date.now(); reg.update().catch(() => {}); } });
   }));
   // Naya version aa gaya: jab app background mein jaye tab chupke se reload
   let hadController = !!navigator.serviceWorker.controller;

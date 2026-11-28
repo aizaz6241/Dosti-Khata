@@ -8,6 +8,23 @@ import { api, LS } from './lib';
 
 const ROWS = 'khata.rows';
 const QUEUE = 'khata.queue';
+const TAGS = 'khata.sync'; // server ke data ka "version" (ETag): kuch na badla ho to server poora data dobara nahi bhejta
+
+// GET jo "wohi hai" (304) bata sake. Wapas: null = kuch nahi badla, warna naya data.
+async function getFresh(path, tag) {
+  const res = await fetch('/api' + path, {
+    cache: 'no-store',
+    headers: { 'x-khata-token': LS.get('khata.token', ''), ...(tag ? { 'x-khata-ver': tag } : {}) }, // apna header: Cloudflare ETag badal deta hai
+  });
+  if (res.status === 304) return { same: true };
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || 'Internet check karein, phir dobara koshish karein.');
+    err.status = res.status; err.data = data;
+    throw err;
+  }
+  return { data, tag: res.headers.get('x-khata-ver') || '' };
+}
 
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const keyOf = (r) => r.clientId || String(r._id);
@@ -122,6 +139,8 @@ export function useKhata({ token, me, onError, onUnauthorized, onRemote }) {
   const [queue, setQueue] = useState([]);
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
   const [live, setLive] = useState(false);
+  const liveRef = useRef(false);
+  useEffect(() => { liveRef.current = live; }, [live]);
   const [syncing, setSyncing] = useState(false);
   const qRef = useRef([]);
   const flushing = useRef(false);
@@ -149,40 +168,76 @@ export function useKhata({ token, me, onError, onUnauthorized, onRemote }) {
     try { await idbSet(QUEUE, q); } catch { LS.set(QUEUE, q); }
   }, []);
 
-  const pull = useCallback(async () => {
-    if (!LS.get('khata.token')) return;
+  // what: 'all' | 'entries' (dosti khate) | 'mine' (Mera Hisaab). Sirf woh mangwao jo badla.
+  const pullNow = useCallback(async (what = 'all') => {
+    if (!LS.get('khata.token')) return false;
     const v0 = qVer.current;
+    const saved = LS.get(TAGS, {}) || {};
+    const tags = saved.me === cb.current.me ? saved : {}; // doosre bande ka version kabhi na bhejo
+    const setTag = (k, v) => { const cur = LS.get(TAGS, {}) || {}; LS.set(TAGS, { ...(cur.me === cb.current.me ? cur : {}), me: cb.current.me, [k]: v }); };
     try {
-      const r = await api('/entries');
-      if (qVer.current !== v0) return; // beech mein kuch server ko gaya: purana jawab chhodo, flush naya layega
-      setRows(r.rows);
-      LS.set(ROWS, r.rows);
-      setActivity(r.activity || []);
-      LS.set('khata.activity', r.activity || []);
-      if (r.khatas) { setKhatas(r.khatas); LS.set('khata.khatas', r.khatas); }
-      if (r.requests) { setRequests(r.requests); LS.set('khata.requests', r.requests); }
-      setOnline(true);
-      const m = await api('/me/data').catch(() => null);
-      if (m && qVer.current === v0) { setMine(m); LS.set('khata.mine', m); }
-      return !!m;
+      if (what !== 'mine') {
+        const r = await getFresh('/entries', LS.get(ROWS, null) ? tags.e : '');
+        if (qVer.current !== v0) return false; // beech mein kuch server ko gaya: purana jawab chhodo, flush naya layega
+        if (!r.same) {
+          const d = r.data;
+          setRows(d.rows); LS.set(ROWS, d.rows);
+          setActivity(d.activity || []); LS.set('khata.activity', d.activity || []);
+          if (d.khatas) { setKhatas(d.khatas); LS.set('khata.khatas', d.khatas); }
+          if (d.requests) { setRequests(d.requests); LS.set('khata.requests', d.requests); }
+          setTag('e', r.tag);
+        }
+        setOnline(true);
+      }
+      if (what !== 'entries') {
+        const m = await getFresh('/me/data', LS.get('khata.mine', null) ? tags.m : '').catch(() => null);
+        if (!m) return what === 'mine' ? false : true;
+        if (!m.same && qVer.current === v0) { setMine(m.data); LS.set('khata.mine', m.data); setTag('m', m.tag); }
+        setOnline(true);
+      }
+      return true;
     } catch (e) {
       if (e.status === 401) cb.current.onUnauthorized?.();
       else if (!e.status) setOnline(false);
       return false;
     }
   }, []);
+  // Ek waqt mein ek hi pull; beech mein aur maang aaye to khatam hote hi ek aur (10 events = 1-2 requests)
+  const pullJob = useRef({ running: null, want: null });
+  const pull = useCallback((what = 'all') => {
+    const j = pullJob.current;
+    const merge = (a, b) => (!a ? b : a === b ? a : 'all');
+    if (j.running) { j.want = merge(j.want, what); return j.running; }
+    const run = async (w) => {
+      let ok = await pullNow(w);
+      while (j.want) { const next = j.want; j.want = null; ok = await pullNow(next); }
+      return ok;
+    };
+    j.running = run(what).finally(() => { j.running = null; });
+    return j.running;
+  }, [pullNow]);
+  // Real-time events thore se ruk kar (kai events ek saath aayen to ek hi request)
+  const soonT = useRef({ t: null, what: null });
+  const pullSoon = useCallback((what) => {
+    const s = soonT.current;
+    s.what = !s.what ? what : s.what === what ? what : 'all';
+    clearTimeout(s.t);
+    s.t = setTimeout(() => { const w = s.what; s.what = null; pull(w); }, 350);
+  }, [pull]);
 
   const flush = useCallback(async () => {
     if (flushing.current || !LS.get('khata.token')) return;
     await ready.current;
     if (flushing.current) return;
     flushing.current = true;
+    const sent = new Set(); // kis kis cheez ka kaam server ko gaya
     setSyncing(true);
     try {
       // Sirf isi login wale bande ka kaam bhejo (phone par doosra banda login ho to us ka kaam us ke naam na chala jaye)
       const own = () => qRef.current.find((o) => !o.by || o.by === cb.current.me);
       while (own()) {
         const op = own();
+        sent.add(op.col && op.col !== 'entries' ? 'mine' : 'entries');
         inflight.current = op;
         try {
           if (op.col && op.col !== 'entries') {
@@ -213,7 +268,8 @@ export function useKhata({ token, me, onError, onUnauthorized, onRemote }) {
       flushing.current = false;
       setSyncing(false);
     }
-    await pull();
+    // Sirf entries gayi thin to sirf entries mangwao (Mera Hisaab nahi), aur ulta bhi
+    await pull(sent.size === 1 ? [...sent][0] : 'all');
   }, [pull, saveQueue]);
 
   const enqueue = useCallback(async (op) => {
@@ -241,7 +297,13 @@ export function useKhata({ token, me, onError, onUnauthorized, onRemote }) {
     window.addEventListener('offline', off);
     document.addEventListener('visibilitychange', vis);
     navigator.serviceWorker?.addEventListener('message', msg);
-    const t = setInterval(() => (qRef.current.some((o) => !o.by || o.by === cb.current.me) ? flush() : pull()), 45000);
+    // Live (SSE) chal raha ho to server khud batata hai; tab sirf har 5 minute ek halki (304) check. Live na ho to 45 second.
+    let last = Date.now();
+    const t = setInterval(() => {
+      if (document.visibilityState !== 'visible') return; // app background mein: kuch nahi
+      if (qRef.current.some((o) => !o.by || o.by === cb.current.me)) { flush(); return; }
+      if (!liveRef.current || Date.now() - last > 5 * 60e3) { last = Date.now(); pull(); }
+    }, 45000);
     return () => {
       window.removeEventListener('online', on);
       window.removeEventListener('offline', off);
@@ -261,21 +323,30 @@ export function useKhata({ token, me, onError, onUnauthorized, onRemote }) {
       if (dead) return;
       es = new EventSource('/api/stream?s=' + encodeURIComponent(ticket));
       es.addEventListener('hello', () => { setLive(true); setOnline(true); flush(); });
-      es.addEventListener('mine', () => pull());
-      es.addEventListener('khatas', () => pull()); // nayi request / naya khata
+      es.addEventListener('mine', () => pullSoon('mine'));
+      es.addEventListener('khatas', () => pullSoon('entries')); // nayi request / naya khata
       es.addEventListener('change', (ev) => {
-        pull();
+        pullSoon('entries');
         try { const d = JSON.parse(ev.data || '{}'); if (d.by && d.by !== cb.current.me) cb.current.onRemote?.(d); } catch { /* */ }
       });
       es.onerror = () => {
         setLive(false);
+        if (document.visibilityState === 'hidden') { es.close(); es = null; return; } // chhupi app: wapas aane par khulega
         // Ticket purana ho gaya ya server so gaya: band karo aur naye ticket se dobara
         es.close(); clearTimeout(retry); retry = setTimeout(open, 4000);
       };
     };
     open();
-    return () => { dead = true; clearTimeout(retry); es?.close(); };
-  }, [token, pull, flush]);
+    // App 60 second se zyada chhupi rahe to live connection band (server/bandwidth bache); wapas aane par naya
+    let hideT;
+    const vis = () => {
+      clearTimeout(hideT);
+      if (document.visibilityState === 'hidden') hideT = setTimeout(() => { es?.close(); es = null; setLive(false); }, 60e3);
+      else if (!es || es.readyState === 2) { clearTimeout(retry); open(); }
+    };
+    document.addEventListener('visibilitychange', vis);
+    return () => { dead = true; clearTimeout(retry); clearTimeout(hideT); document.removeEventListener('visibilitychange', vis); es?.close(); };
+  }, [token, pullSoon, flush]);
 
   const myQueue = useMemo(() => queue.filter((o) => !o.by || o.by === me), [queue, me]);
   return { rows, activity, mine, khatas, requests, queue: myQueue, online, live, syncing, enqueue, pull, flush };

@@ -124,6 +124,12 @@ const profileOf = (u) => ({
   legacy: !!u.pinHash,
   member: isMember(u._id),
 });
+// Naya account jis mein kuch likha hi nahi (na account, na len-den, na log)
+async function emptyAccount(u) {
+  if (u.pinHash || isMember(u._id)) return false;
+  const [a, t, c] = await Promise.all([store.accounts.all({ owner: u._id }), store.ptx.all({ owner: u._id }), store.contacts.all({ owner: u._id })]);
+  return !a.length && !t.length && !c.length;
+}
 const cleanName = (s) => String(s || '').replace(/[<>]/g, '').trim().slice(0, 40);
 
 // Token PIN se juda hai: PIN badlo to purane sab login khud band. Har token 180 din chalta hai (app khud naya leti rehti hai).
@@ -297,7 +303,11 @@ app.post('/api/account/google', async (req, res, next) => {
     const u = users.get(req.me);
     const g = await google.verify(req.body?.credential);
     const other = byGoogle(g.sub);
-    if (other && other._id !== u._id) return res.status(409).json({ error: 'Is Google se pehle hi ek account bana hua hai.', conflict: true, email: g.email });
+    if (other && other._id !== u._id) {
+      // Ghalti se Google se naya (khaali) account ban gaya tha? To Google us se hata kar is account se jod do.
+      if (await emptyAccount(other)) { await store.users.remove(other._id); users.delete(other._id); }
+      else return res.status(409).json({ error: 'Is Google se pehle hi ek account bana hua hai.', conflict: true, email: g.email });
+    }
     if (u.googleSub && u.googleSub !== g.sub) return res.status(400).json({ error: 'Is account se pehle hi doosra Google juda hai.' });
     const patch = { googleSub: g.sub, email: g.email, guest: false };
     if (!u.pinHash && (!u.name || u.name === 'Mehmaan')) patch.name = cleanName(g.name) || u.name;

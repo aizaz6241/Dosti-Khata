@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronRight, ChevronLeft, MessageCircle, Plus, ArrowUpRight, Smartphone, X, Delete, Bell, Share, SquarePlus, EllipsisVertical, Download, Search } from 'lucide-react';
+import { ChevronRight, ChevronLeft, MessageCircle, Plus, ArrowUpRight, Smartphone, X, Delete, Bell, Share, SquarePlus, EllipsisVertical, Download, Search, Check } from 'lucide-react';
 import Tarazu from './components/Tarazu';
 import EntryRow from './components/EntryRow';
 import { catOf, dayLabel, monthName, monthShort, rs, shortDay, thisMonth, visible, view, LS } from './lib';
@@ -11,11 +11,14 @@ export function Lock({ people, colors, onLogin, error, busy, onBack }) {
   const [pin, setPin] = useState('');
   const person = people.find((p) => p.id === who);
 
+  // PIN 4 se 8 hindse ka. Is phone par pichli dafa jitna lamba tha, utna likhte hi khud khulta hai; warna ✓ dabao.
+  const len = LS.get('khata.pinLen.' + who, 0); // pata na ho to khud mat bhejo (ghalat koshish ginti mein na aaye)
+  const go = (p) => { if (!busy && p.length >= 4) { LS.set('khata.pinTry', { who, len: p.length }); onLogin(who, p, () => setPin('')); } };
   const press = (d) => {
     if (busy) return;
-    const next = (pin + d).slice(0, 6);
+    const next = (pin + d).slice(0, 8);
     setPin(next);
-    if (next.length === 4) onLogin(who, next, () => setPin(''));
+    if (len && next.length === len) go(next);
   };
 
   if (!person) {
@@ -53,12 +56,12 @@ export function Lock({ people, colors, onLogin, error, busy, onBack }) {
         <p>Apna PIN likho</p>
       </div>
       <motion.div className="pin-dots" animate={error ? { x: [0, -10, 10, -6, 6, 0] } : {}} transition={{ duration: 0.4 }} key={error || 'ok'}>
-        {[0, 1, 2, 3].map((i) => <span key={i} className={i < pin.length ? 'on' : ''} />)}
+        {Array.from({ length: Math.max(len, pin.length, 4) }, (_, i) => <span key={i} className={i < pin.length ? 'on' : ''} />)}
       </motion.div>
       <p className="lock-msg">{error || ' '}</p>
       <div className="keypad">
         {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].map((k, i) =>
-          k === '' ? <span key={i} /> : (
+          k === '' ? <motion.button whileTap={{ scale: 0.9 }} key={i} className="key" disabled={pin.length < 4 || busy} onClick={() => go(pin)} aria-label="Kholo"><Check size={22} /></motion.button> : (
             <motion.button whileTap={{ scale: 0.9 }} key={i} className="key" onClick={() => (k === 'del' ? setPin(pin.slice(0, -1)) : press(k))} aria-label={k === 'del' ? 'Mitao' : k}>
               {k === 'del' ? <Delete size={22} /> : k}
             </motion.button>

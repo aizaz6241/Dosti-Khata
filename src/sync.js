@@ -14,7 +14,7 @@ const TAGS = 'khata.sync'; // server ke data ka "version" (ETag): kuch na badla 
 async function getFresh(path, tag) {
   const res = await fetch('/api' + path, {
     cache: 'no-store',
-    headers: { 'x-khata-token': LS.get('khata.token', ''), ...(tag ? { 'If-None-Match': tag } : {}) },
+    headers: { 'x-khata-token': LS.get('khata.token', ''), ...(tag ? { 'x-khata-ver': tag } : {}) }, // apna header: Cloudflare ETag badal deta hai
   });
   if (res.status === 304) return { same: true };
   const data = await res.json().catch(() => ({}));
@@ -23,7 +23,7 @@ async function getFresh(path, tag) {
     err.status = res.status; err.data = data;
     throw err;
   }
-  return { data, tag: res.headers.get('ETag') || '' };
+  return { data, tag: res.headers.get('x-khata-ver') || '' };
 }
 
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
@@ -331,12 +331,21 @@ export function useKhata({ token, me, onError, onUnauthorized, onRemote }) {
       });
       es.onerror = () => {
         setLive(false);
+        if (document.visibilityState === 'hidden') { es.close(); es = null; return; } // chhupi app: wapas aane par khulega
         // Ticket purana ho gaya ya server so gaya: band karo aur naye ticket se dobara
         es.close(); clearTimeout(retry); retry = setTimeout(open, 4000);
       };
     };
     open();
-    return () => { dead = true; clearTimeout(retry); es?.close(); };
+    // App 60 second se zyada chhupi rahe to live connection band (server/bandwidth bache); wapas aane par naya
+    let hideT;
+    const vis = () => {
+      clearTimeout(hideT);
+      if (document.visibilityState === 'hidden') hideT = setTimeout(() => { es?.close(); es = null; setLive(false); }, 60e3);
+      else if (!es || es.readyState === 2) { clearTimeout(retry); open(); }
+    };
+    document.addEventListener('visibilitychange', vis);
+    return () => { dead = true; clearTimeout(retry); clearTimeout(hideT); document.removeEventListener('visibilitychange', vis); es?.close(); };
   }, [token, pullSoon, flush]);
 
   const myQueue = useMemo(() => queue.filter((o) => !o.by || o.by === me), [queue, me]);

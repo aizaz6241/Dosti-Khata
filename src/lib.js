@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Utensils, Coffee, ShoppingBasket, Fuel, Car, Receipt, Shirt, CircleDot, ArrowLeftRight, PartyPopper, Pill, Ticket, HandCoins, House, Scissors } from 'lucide-react';
 
 const LS = {
@@ -112,7 +113,21 @@ export function compressImage(file, max = 1400, quality = 0.75) {
   });
 }
 
-export const fileUrl = (id) => `/api/files/${id}?t=${encodeURIComponent(LS.get('khata.token', ''))}`;
+// Database wali screenshot: login token URL mein nahi (logs / history mein na jaye). Header ke saath la kar blob banao.
+export const fileUrl = (id) => `/api/files/${id}`;
+export function useShotSrc(url) {
+  const [src, setSrc] = useState(url && !url.startsWith('/api/files/') ? url : null);
+  useEffect(() => {
+    if (!url || !url.startsWith('/api/files/')) { setSrc(url || null); return undefined; }
+    let dead = false, made = null;
+    fetch(url, { headers: { 'x-khata-token': LS.get('khata.token', '') } })
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((b) => { if (b && !dead) { made = URL.createObjectURL(b); setSrc(made); } })
+      .catch(() => {});
+    return () => { dead = true; if (made) URL.revokeObjectURL(made); };
+  }, [url]);
+  return src;
+}
 export const shotUrl = (e) => e.fileUrl || (e.fileId ? fileUrl(e.fileId) : null);
 
 // Har entry ko "mere" nazariye se samjhao: sirf doosre ka hissa

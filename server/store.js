@@ -43,6 +43,7 @@ function mongoStore(uri) {
       googleSub: { type: String, index: { unique: true, sparse: true } },
       email: String,
       guest: Boolean,
+      tokenGen: Number, // badhao to purane sab login band (sab phones se log out)
     },
     { timestamps: true }
   ));

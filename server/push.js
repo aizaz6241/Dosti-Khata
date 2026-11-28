@@ -13,7 +13,7 @@ export async function setupPush(store) {
       await store.meta.create({ _id: 'vapid', value: k });
     }
   }
-  webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:aizazkhan6241@gmail.com', pub, priv);
+  webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:aizazkhan6241@gmail.com', pub, priv); // VAPID_SUBJECT env se badal sakte ho
 
   async function notify(userId, payload) {
     const subs = await store.subs.all({ user: userId });
@@ -38,8 +38,12 @@ export async function setupPush(store) {
     if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth || !okEndpoint(sub.endpoint) || String(sub.endpoint).length > 800) throw Object.assign(new Error('Subscription sahi nahi.'), { status: 400 });
     sub = { endpoint: String(sub.endpoint), keys: { p256dh: String(sub.keys.p256dh).slice(0, 200), auth: String(sub.keys.auth).slice(0, 100) } };
     const old = await store.subs.find({ endpoint: sub.endpoint });
-    if (old) await store.subs.update(old._id, { user: userId, keys: sub.keys, ua });
-    else await store.subs.create({ user: userId, endpoint: sub.endpoint, keys: sub.keys, ua });
+    // Phone par doosra account login hua to subscription naye account ki (keys bhi saath aani chahiye, jo sirf us phone ke paas hain)
+    if (old && old.user === userId && old.keys?.auth === sub.keys.auth && old.keys?.p256dh === sub.keys.p256dh) return; // kuch nahi badla: database ko mat chhero
+    if (old) { if (old.user === userId || old.keys?.auth === sub.keys.auth) await store.subs.update(old._id, { user: userId, keys: sub.keys, ua }); else throw Object.assign(new Error('Subscription sahi nahi.'), { status: 400 }); return; }
+    const mine = await store.subs.all({ user: userId });
+    if (mine.length >= 10) await store.subs.remove(mine.sort((a, b) => String(a.updatedAt || a.createdAt).localeCompare(String(b.updatedAt || b.createdAt)))[0]._id); // zyada se zyada 10 phone/browser
+    await store.subs.create({ user: userId, endpoint: sub.endpoint, keys: sub.keys, ua });
   }
 
   async function unsubscribe(endpoint, userId) {

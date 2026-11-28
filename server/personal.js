@@ -3,7 +3,7 @@ import { ACCOUNT_KINDS, CURRENCIES, PTX_TYPES, EXPENSE_CATS, INCOME_CATS } from 
 import { rememberDeletedPayout } from './hook.js';
 
 const round = (n) => Math.round(Number(n) * 100) / 100;
-const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && (() => { const t = Date.parse(s + 'T00:00:00Z'); return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === s; })();
 const str = (v, n) => String(v ?? '').replace(/[<>]/g, '').trim().slice(0, n);
 const bad = (m) => Object.assign(new Error(m), { status: 400 });
 
@@ -91,7 +91,7 @@ const COLS = {
   },
 };
 
-export function personalRoutes(app, store, onChange) {
+export function personalRoutes(app, store, onChange, send = (req, res, body) => res.json(body)) {
   const findOwn = async (col, key, me) => {
     let row = /^[a-f0-9]{24}$/.test(key) ? await store[col].get(key) : null;
     if (!row) row = await store[col].find({ clientId: key });
@@ -103,7 +103,7 @@ export function personalRoutes(app, store, onChange) {
     try {
       const me = req.me;
       const [accounts, ptx, contacts, prefs, links] = await Promise.all(['accounts', 'ptx', 'contacts', 'prefs', 'links'].map((c) => store[c].all({ owner: me })));
-      res.json({ accounts, ptx, contacts, links, prefs: prefs[0] || { rates: {}, manual: [] } });
+      send(req, res, { accounts, ptx, contacts, links, prefs: prefs[0] || { rates: {}, manual: [] } });
     } catch (e) { next(e); }
   });
 

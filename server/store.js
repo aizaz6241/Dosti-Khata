@@ -25,7 +25,7 @@ function mongoStore(uri) {
       updatedBy: String,
       clientId: { type: String, index: { unique: true, sparse: true } },
       khataId: { type: String, index: true }, // na ho to purana (Aizaz-Abdullah) khata
-      fileId: String,
+      fileId: { type: String, index: { sparse: true } }, // screenshot kis entry ka (files route)
       fileUrl: String,
       fileKey: String,
       confirmedAt: String,
@@ -33,7 +33,7 @@ function mongoStore(uri) {
       parts: [Number],
     },
     { timestamps: true, minimize: false }
-  ));
+  ).index({ khataId: 1, date: 1 }).index({ createdBy: 1 }));
   const User = mongoose.models.User || mongoose.model('User', new mongoose.Schema(
     {
       _id: String, name: String, pinHash: String, pinSalt: String,
@@ -52,13 +52,13 @@ function mongoStore(uri) {
   ));
 
   const Sub = mongoose.models.Sub || mongoose.model('Sub', new mongoose.Schema(
-    { user: String, endpoint: { type: String, unique: true }, keys: Object, ua: String },
+    { user: { type: String, index: true }, endpoint: { type: String, unique: true }, keys: Object, ua: String },
     { timestamps: true }
   ));
   const Activity = mongoose.models.Activity || mongoose.model('Activity', new mongoose.Schema(
     { action: String, key: String, by: String, khataId: String, at: { type: Date, index: true }, before: Object, after: Object, changes: Array },
     { minimize: false }
-  ));
+  ).index({ khataId: 1, at: -1 }));
   // Mera Hisaab: har bande ka apna (owner)
   const flex = (name) => mongoose.models[name] || mongoose.model(name, new mongoose.Schema(
     { owner: { type: String, index: true }, clientId: { type: String, index: { unique: true, sparse: true } } },
@@ -68,7 +68,7 @@ function mongoStore(uri) {
   // Khate: do dost (members). pair = dono ids (sorted) taake ek jodi ka ek hi khata ho
   const Khata = mongoose.models.Khata || mongoose.model('Khata', new mongoose.Schema(
     {
-      _id: String, members: [String], pair: { type: String, index: { unique: true } }, createdBy: String, nicknames: { type: Object, default: {} },
+      _id: String, members: { type: [String], index: true }, pair: { type: String, index: { unique: true } }, createdBy: String, nicknames: { type: Object, default: {} },
       // Group: type 'group', naam, admin, sirf-naam wale log (ghosts), join ki darkhwastein (pending)
       type: String, name: String, admin: String, ghosts: { type: Array, default: [] }, pending: { type: Array, default: [] },
     },
@@ -77,11 +77,11 @@ function mongoStore(uri) {
   const Invite = mongoose.models.Invite || mongoose.model('Invite', new mongoose.Schema(
     { from: { type: String, index: true }, to: { type: String, index: true }, status: String, group: String },
     { timestamps: true }
-  ));
+  ).index({ to: 1, status: 1 }).index({ from: 1, status: 1 }));
   const Meta = mongoose.models.Meta || mongoose.model('Meta', new mongoose.Schema({ _id: String, value: mongoose.Schema.Types.Mixed }));
 
   const repo = (M, fields) => ({
-    all: async (q = {}) => M.find(q).lean(),
+    all: async (q = {}, opts = {}) => { let c = M.find(q, opts.select || null); if (opts.sort) c = c.sort(opts.sort); if (opts.limit) c = c.limit(opts.limit); return c.lean(); },
     find: async (q) => M.findOne(q).lean(),
     get: async (id) => M.findById(id).lean(),
     create: async (data) => (await M.create(fields ? pick(data, fields) : data)).toObject(),
@@ -89,15 +89,30 @@ function mongoStore(uri) {
     remove: async (id) => M.findByIdAndDelete(id).lean(),
   });
 
+  // Purani entries / log par khataId nahi tha (= Aizaz-Abdullah ka purana khata). Ek dafa likh do,
+  // taake har query seedha khataId se index par chale (poora collection na parhna pare).
+  async function migrate() {
+    for (const M of [Entry, Activity]) {
+      const r = await M.updateMany({ $or: [{ khataId: { $exists: false } }, { khataId: null }, { khataId: '' }] }, { $set: { khataId: 'k_legacy' } });
+      if (r.modifiedCount) console.log(`migrate: ${M.modelName} ${r.modifiedCount} purani rows par khataId lagaya`);
+    }
+  }
+  const entries = repo(Entry, ENTRY_FIELDS);
   return {
     kind: 'mongodb',
-    ready: mongoose.connect(uri, { dbName: process.env.MONGODB_DB || 'dosti_khata' }),
-    entries: repo(Entry, ENTRY_FIELDS),
+    ready: mongoose.connect(uri, { dbName: process.env.MONGODB_DB || 'dosti_khata', maxPoolSize: Number(process.env.MONGO_POOL || 20), serverSelectionTimeoutMS: 15000 }).then(migrate),
+    // Sirf diye gaye khaton ki entries (index: khataId)
+    entries: { ...entries, inKhatas: async (ids) => (ids.length ? Entry.find({ khataId: { $in: ids } }).lean() : []) },
     users: repo(User),
     files: repo(File),
-    subs: repo(Sub),
     meta: repo(Meta),
-    activity: { ...repo(Activity), recent: async (n) => Activity.find().sort({ at: -1 }).limit(n).lean() },
+    activity: {
+      ...repo(Activity),
+      recent: async (n) => Activity.find().sort({ at: -1 }).limit(n).lean(),
+      // Sirf mere khaton ka taaza log (pehle poori app ka aakhri 1000 aata tha: log barhne par apna log gum ho jata)
+      recentIn: async (ids, n) => (ids.length ? Activity.find({ khataId: { $in: ids } }).sort({ at: -1 }).limit(n).lean() : []),
+    },
+    subs: { ...repo(Sub), users: async () => Sub.distinct('user') },
     accounts: repo(Account), ptx: repo(Ptx), contacts: repo(Contact), prefs: repo(Pref), links: repo(Link),
     khatas: repo(Khata), invites: repo(Invite),
   };
@@ -112,14 +127,15 @@ function pick(o, fields) {
 function fileRepo(file, fields, idGiven = false) {
   const load = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : []);
   const save = (rows) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(rows)); };
-  const match = (r, q) => Object.entries(q).every(([k, v]) => r[k] === v);
+  const match = (r, q) => Object.entries(q).every(([k, v]) => (v && typeof v === 'object' && Array.isArray(v.$in) ? v.$in.includes(r[k]) : r[k] === v));
   return {
-    all: async (q = {}) => load().filter((r) => match(r, q)),
+    all: async (q = {}, opts = {}) => { let rows = load().filter((r) => match(r, q)); if (opts.limit) rows = rows.slice(0, opts.limit); return rows; },
     find: async (q) => load().find((r) => match(r, q)) || null,
     get: async (id) => load().find((r) => r._id === id) || null,
     create: async (data) => {
       const rows = load();
       const now = new Date().toISOString();
+      if (idGiven && data._id && rows.some((r) => r._id === data._id)) throw Object.assign(new Error('duplicate key'), { code: 11000 });
       const clean = fields ? pick(data, fields) : { ...data };
       if (clean.data && Buffer.isBuffer(clean.data)) clean.data = clean.data.toString('base64');
       const row = { _id: idGiven && data._id ? data._id : crypto.randomBytes(12).toString('hex'), ...clean, createdAt: now, updatedAt: now };
@@ -149,10 +165,10 @@ export function createStore() {
   return {
     kind: 'file',
     ready: Promise.resolve(),
-    entries: fileRepo(path.join(dir, 'entries.json'), ENTRY_FIELDS),
+    entries: (() => { const r = fileRepo(path.join(dir, 'entries.json'), ENTRY_FIELDS); return { ...r, inKhatas: async (ids) => (await r.all()).filter((x) => ids.includes(x.khataId || 'k_legacy')) }; })(),
     users: fileRepo(path.join(dir, 'users.json'), null, true),
     files: fileRepo(path.join(dir, 'files.json'), null),
-    subs: fileRepo(path.join(dir, 'subs.json'), null),
+    subs: (() => { const r = fileRepo(path.join(dir, 'subs.json'), null); return { ...r, users: async () => [...new Set((await r.all()).map((x) => x.user))] }; })(),
     meta: fileRepo(path.join(dir, 'meta.json'), null, true),
     accounts: fileRepo(path.join(dir, 'accounts.json'), null),
     ptx: fileRepo(path.join(dir, 'ptx.json'), null),
@@ -163,7 +179,8 @@ export function createStore() {
     invites: fileRepo(path.join(dir, 'invites.json'), null),
     activity: (() => {
       const r = fileRepo(path.join(dir, 'activity.json'), null);
-      return { ...r, recent: async (n) => (await r.all()).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, n) };
+      const recent = async (n, ids) => (await r.all()).filter((a) => !ids || ids.includes(a.khataId || 'k_legacy')).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, n);
+      return { ...r, recent: (n) => recent(n), recentIn: (ids, n) => recent(n, ids) };
     })(),
   };
 }

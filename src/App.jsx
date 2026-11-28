@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Home as HomeIcon, BookOpen, BarChart3, Plus, Receipt, ArrowUpRight, LogOut, KeyRound, Smartphone, HandCoins, Bell, BellOff, RefreshCw, History, Mic, ArrowDownLeft, ArrowLeftRight, CalendarDays, Landmark, Users, Undo2, Grip, ListOrdered, FileDown, Target, Coins, UserRound, ShieldCheck, Link2, Download } from 'lucide-react';
+import { Home as HomeIcon, BookOpen, BarChart3, Plus, Receipt, ArrowUpRight, LogOut, KeyRound, Smartphone, HandCoins, Bell, BellOff, RefreshCw, History, Mic, ArrowDownLeft, ArrowLeftRight, CalendarDays, Landmark, Users, Undo2, Grip, ListOrdered, FileDown, Target, Coins, UserRound, ShieldCheck, Link2, Download, AtSign, Pencil, Lock as LockIcon, LockOpen, CloudUpload, BadgeCheck } from 'lucide-react';
 import { api, LS, thisMonth, haptic, nowTime, today } from './lib';
 import { computeLedger, monthStats } from '../server/ledger.js';
 import { useKhata, applyQueue, applyMine, newId } from './sync';
@@ -20,7 +20,10 @@ import { chime } from './chime';
 import Sheet from './components/Sheet';
 import EntryDetail from './components/EntryDetail';
 import { ExpenseForm, PaymentForm, PinForm } from './components/Forms';
-import { Home, Khata, Mahina, Lock, InstallGuide } from './screens';
+import { Home, Khata, Mahina, InstallGuide } from './screens';
+import Welcome from './components/Welcome';
+import { GoogleButton } from './google';
+import { AppLockScreen, AppLockForm, hasAppLock, clearAppLock } from './applock';
 import ActivityView, { relevant } from './components/Activity';
 import SyncDot from './components/SyncDot';
 import VoiceEntry from './components/VoiceEntry';
@@ -33,6 +36,10 @@ export default function App() {
   const [token, setToken] = useState(LS.get('khata.token'));
   const [me, setMe] = useState(LS.get('khata.me'));
   const [people, setPeople] = useState(LS.get('khata.people', DEFAULT_PEOPLE));
+  const [profile, setProfile] = useState(LS.get('khata.profile')); // naam, @username, Google juda ya nahi
+  const member = profile ? !!profile.member : DEFAULT_PEOPLE.some((p) => p.id === me); // Aizaz-Abdullah wala khata
+  const [locked, setLocked] = useState(() => !!LS.get('khata.token') && hasAppLock());
+  const [lockOn, setLockOn] = useState(hasAppLock);
   const [month, setMonth] = useState(thisMonth());
   const [khataMonth, setKhataMonth] = useState(thisMonth());
   const [mode, setModeRaw] = useState(LS.get('khata.mode', 'dosti')); // 'dosti' (saanjha khata) ya 'mera' (apna paisa)
@@ -66,7 +73,12 @@ export default function App() {
   const [installHidden, setInstallHidden] = useState(LS.get('khata.installHidden', false));
   const toastT = useRef();
 
-  const names = useMemo(() => Object.fromEntries(people.map((p) => [p.id, p.name])), [people]);
+  const names = useMemo(() => {
+    const n = Object.fromEntries(people.map((p) => [p.id, p.name]));
+    if (me && !n[me]) n[me] = profile?.name || 'Aap';
+    return n;
+  }, [people, me, profile]);
+  const myColor = COLORS[me] || '#1E2878';
   const otherId = people.map((p) => p.id).find((p) => p !== me);
 
   const say = (t) => { setToast(t); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(''), 2600); };
@@ -74,8 +86,9 @@ export default function App() {
   const pushRef = useRef(null);
   const logout = useCallback(() => {
     pushRef.current?.disable?.().catch?.(() => {});
-    ['khata.token', 'khata.rows', 'khata.me', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc'].forEach(LS.del);
-    setToken(null); setMe(null);
+    ['khata.token', 'khata.rows', 'khata.me', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.profile', 'khata.gHide'].forEach(LS.del);
+    clearAppLock(); setLockOn(false); setLocked(false);
+    setToken(null); setMe(null); setProfile(null);
   }, []);
 
   const ids = useMemo(() => people.map((p) => p.id), [people]);
@@ -200,6 +213,24 @@ export default function App() {
     if (p.length === 3 && Number(p[1]) - Date.now() / 1000 > 60 * 86400) return;
     api('/token', { method: 'POST' }).then((r) => { if (r?.token && r.token !== token) { LS.set('khata.token', r.token); setToken(r.token); } }).catch(() => {});
   }, [token]);
+  useEffect(() => { // apna account (naam, username, Google) server se
+    if (!token) return;
+    api('/account').then((p) => {
+      setProfile(p); LS.set('khata.profile', p);
+      if (!p.member) setModeRaw('mera');
+    }).catch(() => {});
+  }, [token]);
+  // App lock: app background mein 30 second se zyada rahe to dobara PIN
+  useEffect(() => {
+    if (!lockOn) return;
+    let hiddenAt = 0;
+    const v = () => {
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > 30e3) setLocked(true);
+    };
+    document.addEventListener('visibilitychange', v);
+    return () => document.removeEventListener('visibilitychange', v);
+  }, [lockOn]);
   useEffect(() => { // naam server se (agar badle hon)
     api('/people').then((r) => { setPeople(r.people); LS.set('khata.people', r.people); }).catch(() => {});
   }, []);
@@ -207,7 +238,7 @@ export default function App() {
   // App icon ko daba kar shortcut (Naya kharcha / Paise bheje)
   useEffect(() => {
     const add = new URLSearchParams(location.search).get('add');
-    if (['expense', 'payment', 'loan'].includes(add)) { setModeRaw('dosti'); setSheet({ kind: add }); history.replaceState(null, '', '/'); }
+    if (member && ['expense', 'payment', 'loan'].includes(add)) { setModeRaw('dosti'); setSheet({ kind: add }); history.replaceState(null, '', '/'); }
   }, []);
 
   useEffect(() => {
@@ -228,14 +259,63 @@ export default function App() {
     } else setSheet({ kind: 'install' });
   };
 
-  const login = async (user, pin, reset) => {
+  const applyLogin = (r) => {
+    LS.set('khata.token', r.token); LS.set('khata.me', r.me); LS.set('khata.people', r.people);
+    if (r.profile) { LS.set('khata.profile', r.profile); setProfile(r.profile); }
+    if (r.profile && !r.profile.member) { LS.set('khata.mode', 'mera'); setModeRaw('mera'); }
+    setPeople(r.people); setMe(r.me); setToken(r.token);
+  };
+  const login = async (user, pin, reset) => { // purana account: naam + PIN
     setBusy(true); setLoginErr('');
-    try {
-      const r = await api('/login', { method: 'POST', body: { user, pin } });
-      LS.set('khata.token', r.token); LS.set('khata.me', r.me); LS.set('khata.people', r.people);
-      setPeople(r.people); setMe(r.me); setToken(r.token);
-    } catch (e) { setLoginErr(e.message); reset(); haptic(60); }
+    try { applyLogin(await api('/login', { method: 'POST', body: { user, pin } })); }
+    catch (e) { setLoginErr(e.message); reset(); haptic(60); }
     setBusy(false);
+  };
+  const [welcomeErr, setWelcomeErr] = useState('');
+  const [gHide, setGHide] = useState(() => Date.now() - (LS.get('khata.gHide') || 0) < 3 * 864e5); // "baad mein": 3 din baad phir
+  const googleLogin = async (credential) => {
+    setBusy(true); setWelcomeErr('');
+    try { applyLogin(await api('/auth/google', { method: 'POST', body: { credential } })); }
+    catch (e) { setWelcomeErr(e.message); }
+    setBusy(false);
+  };
+  const guestLogin = async () => {
+    setBusy(true); setWelcomeErr('');
+    try { applyLogin(await api('/auth/guest', { method: 'POST' })); }
+    catch (e) { setWelcomeErr(e.message); }
+    setBusy(false);
+  };
+  // Is account se Google jodo. Google pehle se kisi aur account ka ho to poocho.
+  const linkGoogle = async (credential) => {
+    setBusy(true);
+    try {
+      const p = await api('/account/google', { method: 'POST', body: { credential } });
+      setProfile(p); LS.set('khata.profile', p);
+      setSheet(null); say('Google jud gaya. Ab data mehfooz hai.');
+    } catch (e) {
+      if (e.status === 409 && e.data?.conflict) setSheet({ kind: 'gconflict', credential, email: e.data.email });
+      else say(e.message);
+    }
+    setBusy(false);
+  };
+  // "Purana account kholo": is phone ka abhi wala (naya) account chhor kar Google wala
+  const switchToGoogle = async (credential) => {
+    if (sync.queue.length) {
+      if (!navigator.onLine) { say('Pehle net on karo taake abhi ki entries sync ho jayein.'); return; }
+      await sync.flush();
+    }
+    setBusy(true);
+    try {
+      const r = await api('/auth/google', { method: 'POST', body: { credential } });
+      ['khata.rows', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.gHide'].forEach(LS.del);
+      clearAppLock();
+      applyLogin(r);
+      location.reload();
+    } catch (e) { say(e.message); setBusy(false); }
+  };
+  const saveProfile = async (path, body, msg) => {
+    const p = await api(path, { method: 'POST', body });
+    setProfile(p); LS.set('khata.profile', p); setSheet(null); say(msg);
   };
 
   // Save foran phone par, phir server par (net na ho to baad mein khud)
@@ -294,7 +374,8 @@ export default function App() {
     if (mode === 'dosti' && tab === 'activity' && unread) { const t = Date.now(); setSeenAct(t); LS.set('khata.seenAct', t); }
   }, [mode, tab, unread]);
 
-  if (!token || !me) return <Lock people={people} colors={COLORS} onLogin={login} error={loginErr} busy={busy} />;
+  if (!token || !me) return <Welcome people={people} colors={COLORS} onLogin={login} error={loginErr} busy={busy} onGoogle={googleLogin} onGuest={guestLogin} welcomeErr={welcomeErr} />;
+  if (locked && lockOn) return <AppLockScreen name={names[me]} google={!!profile?.google} onUnlock={() => setLocked(false)} onLogout={logout} />;
   if (!data && !sync.online) return <div className="boot"><p className="boot-msg">Pehli dafa ke liye internet chahiye. Net on kar ke dobara kholo.</p></div>;
   if (!data) return <div className="boot"><span className="spinner" /></div>;
 
@@ -306,7 +387,7 @@ export default function App() {
   const balance = data.balance;
   const common = { me, otherId, names, colors: COLORS };
 
-  const otherName = names[otherId];
+  const otherName = member ? names[otherId] : undefined;
   const goShared = () => { setMode('dosti'); setTabs2((t) => ({ ...t, dosti: 'khata' })); };
   const openTxn = (t) => (t.synthetic ? (byKey[t.entryId] ? open(byKey[t.entryId]) : null) : setSheet({ kind: 'ptx', row: t }));
   const pdf = async (period) => {
@@ -508,9 +589,9 @@ export default function App() {
           ['Budget', mera.budget ? `Rs ${Math.round(mera.budget).toLocaleString('en-PK')} mahina` : 'Kharche ki had', Target, () => setSheet({ kind: 'budget' }), 'm-in'],
           ['Currency rate', 'USDT, dollar', Coins, () => setSheet({ kind: 'rates' }), 'm-mv'],
           ['Backup', 'Phone mein save', ShieldCheck, () => setSheet({ kind: 'backup' }), 'm-in'],
-          ['Business payout', 'Khud aamdani', Link2, () => setSheet({ kind: 'payout' }), 'm-mv2'],
-          ['Mera account', 'PIN, notifications', UserRound, () => setSheet({ kind: 'settings' }), 'm-gray'],
-        ].map(([l, d, I, fn, c], i) => (
+          member && ['Business payout', 'Khud aamdani', Link2, () => setSheet({ kind: 'payout' }), 'm-mv2'],
+          ['Mera account', 'Google, PIN, notifications', UserRound, () => setSheet({ kind: 'settings' }), 'm-gray'],
+        ].filter(Boolean).map(([l, d, I, fn, c], i) => (
           <motion.button key={l} whileTap={{ scale: 0.95 }} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.035 }} onClick={fn}>
             <span className={'entry-icon ' + c}><I size={21} /></span><strong>{l}</strong><small>{d}</small>
           </motion.button>
@@ -556,26 +637,72 @@ export default function App() {
             <span className={'entry-icon m-' + c}><I size={20} /></span><strong>{l}</strong><small>{d}</small>
           </motion.button>
         ))}
-        <button className="mchooser-link" onClick={() => { setMode('dosti'); setSheet({ kind: 'chooser' }); }}><Users size={16} /> {otherName} ke saath wala kharcha? Dosti khata mein likho</button>
+        {member && <button className="mchooser-link" onClick={() => { setMode('dosti'); setSheet({ kind: 'chooser' }); }}><Users size={16} /> {otherName} ke saath wala kharcha? Dosti khata mein likho</button>}
       </div>
     );
   }
   if (s?.kind === 'install') { sheetTitle = 'Phone par lagao'; sheetBody = <InstallGuide prompt={installEvt} onPrompt={install} />; }
   if (s?.kind === 'pin') { sheetTitle = 'PIN badlo'; sheetBody = <PinForm busy={busy} onSave={changePin} />; }
+  if (s?.kind === 'glink') {
+    sheetTitle = 'Google se jodo';
+    sheetBody = (
+      <div className="form">
+        <p className="sheet-text">Google jodne se aap ka sara hisaab is Google account ke saath mehfooz ho jayega. Naye phone par isi Google se login karo, sab wapis.</p>
+        <GoogleButton onCredential={linkGoogle} />
+        {busy && <p className="hint">Jod rahe hain...</p>}
+      </div>
+    );
+  }
+  if (s?.kind === 'gconflict') {
+    sheetTitle = 'Yeh Google pehle se istemal mein hai';
+    sheetBody = (
+      <div className="form">
+        <p className="sheet-text"><b>{s.email}</b> se pehle hi ek Dosti Khata account bana hua hai. Kya karna hai?</p>
+        <button className="btn primary wide" disabled={busy} onClick={() => switchToGoogle(s.credential)}>Purana account kholo</button>
+        <p className="hint warn-text">Us account ka sara data is phone par aa jayega. Is phone par abhi wali entries us mein nahi jayengi.</p>
+        <button className="btn ghost wide" onClick={() => { setSheet(null); say('Theek hai. Yeh account chalta rahega. Kisi aur Google se jod sakte ho.'); }}>Naya hi chalne do</button>
+        <p className="hint">Is account ko phir kisi doosre Google se jodna hoga.</p>
+      </div>
+    );
+  }
+  if (s?.kind === 'username') { sheetTitle = 'Username'; sheetBody = <TextForm prefix="@" initial={profile?.username || ''} hint="3 se 20 huroof: a-z, 0-9, _ ya . Dost isi username se aap ko dhoondenge." label="Username" onSave={(v) => saveProfile('/account/username', { username: v }, 'Username badal gaya')} />; }
+  if (s?.kind === 'myname') { sheetTitle = 'Naam'; sheetBody = <TextForm initial={profile?.name || ''} label="Aap ka naam" hint="Yeh naam doston ko nazar aayega." onSave={(v) => saveProfile('/account/name', { name: v }, 'Naam badal gaya')} />; }
+  if (s?.kind === 'applock') { sheetTitle = 'App lock'; sheetBody = <AppLockForm google={!!profile?.google} onDone={() => { setLockOn(true); setSheet(null); say('App lock lag gaya'); }} />; }
+  if (s?.kind === 'guestout') {
+    sheetTitle = 'Log out?';
+    sheetBody = (
+      <div className="form">
+        <p className="sheet-text warn-text">Aap ka account Google se juda nahi. Log out kiya to yeh sara data wapis nahi milega.</p>
+        <button className="btn primary wide" onClick={() => setSheet({ kind: 'glink' })}>Pehle Google jodo</button>
+        <button className="btn danger sure wide" onClick={() => { setSheet(null); logout(); }}>Phir bhi log out karo</button>
+      </div>
+    );
+  }
   if (s?.kind === 'settings') {
     sheetTitle = 'Mera account';
     sheetBody = (
       <div className="settings">
-        <div className="me-card" style={{ '--c': COLORS[me] }}>
+        <div className="me-card" style={{ '--c': myColor }}>
           <span className="who-av">{names[me][0]}</span>
-          <div><strong>{names[me]}</strong><small>Aap ka apna account</small></div>
+          <div><strong>{names[me]}</strong><small>{profile?.username ? '@' + profile.username : 'Aap ka apna account'}{profile?.email ? ' · ' + profile.email : ''}</small></div>
         </div>
+        {profile && !profile.google
+          ? <button className="set-row accent" onClick={() => setSheet({ kind: 'glink' })}><CloudUpload size={18} /><span className="set-text">Google se jodo<small>Data mehfooz: app delete ho ya phone badle, sab wapis mil jayega</small></span></button>
+          : profile && <div className="set-row static"><BadgeCheck size={18} /><span className="set-text">Google juda hua hai<small>{profile.email}</small></span></div>}
+        <button className="set-row" onClick={() => setSheet({ kind: 'username' })}><AtSign size={18} /><span className="set-text">Username badlo<small>{profile?.username ? '@' + profile.username : ''} · Dost isi se aap ko dhoondenge</small></span></button>
+        {profile && !profile.member && <button className="set-row" onClick={() => setSheet({ kind: 'myname' })}><Pencil size={18} /> Naam badlo</button>}
+        {lockOn
+          ? <>
+            <button className="set-row" onClick={() => setSheet({ kind: 'applock' })}><LockIcon size={18} /> App lock PIN badlo</button>
+            <button className="set-row" onClick={() => { clearAppLock(); setLockOn(false); say('App lock hata diya'); }}><LockOpen size={18} /> App lock hatao</button>
+          </>
+          : <button className="set-row" onClick={() => setSheet({ kind: 'applock' })}><LockIcon size={18} /><span className="set-text">App lock lagao<small>App kholte waqt 4 hindson ka PIN (sirf is phone par)</small></span></button>}
         <button className="set-row" onClick={notifyToggle} disabled={pushState.busy}>
           {pushState.on ? <BellOff size={18} /> : <Bell size={18} />}
           <span className="set-text">{pushState.on ? 'Notifications band karo' : 'Notifications on karo'}<small>{pushState.on ? 'Is phone par aa rahi hain. Android par alag awaaz: Settings > Apps > Dosti Khata > Notifications' : 'Nayi entry, raat 10 baje, aur mahine ki 1 se 5 tareekh ki yaad-dihani'}</small></span>
         </button>
         {pushState.on && <button className="set-row" onClick={async () => { const n = await pushState.test(); say(n ? 'Test notification bheji' : 'Notification nahi gayi'); }}><Bell size={18} /> Test notification bhejo</button>}
-        <button className="set-row" onClick={() => setSheet({ kind: 'pin' })}><KeyRound size={18} /> PIN badlo</button>
+        {profile?.legacy && !profile.google && <button className="set-row" onClick={() => setSheet({ kind: 'pin' })}><KeyRound size={18} /> Purana login PIN badlo</button>}
         <button className="set-row" onClick={() => setSheet({ kind: 'backup' })}><ShieldCheck size={18} /> Backup (phone mein save / wapas lao)</button>
         {!standalone && <button className="set-row" onClick={install}><Smartphone size={18} /> {installEvt ? 'App install karo' : 'Phone par app lagao'}</button>}
         <button className="set-row" onClick={() => { sync.flush(); say('Sync ho raha hai'); }}><RefreshCw size={18} /> Abhi sync karo</button>
@@ -585,6 +712,7 @@ export default function App() {
             if (!navigator.onLine) { say(`${sync.queue.length} cheezein abhi sync nahi hui. Net on karo, sync hone do, phir log out karo.`); return; }
             await sync.flush();
           }
+          if (profile?.guest) { setSheet({ kind: 'guestout' }); return; }
           setSheet(null); logout();
         }}><LogOut size={18} /> Log out</button>
       </div>
@@ -617,12 +745,20 @@ export default function App() {
           <p className="hello">Assalam o Alaikum</p>
           <p className="hello-name">{names[me]}</p>
         </div>
-        <ModeSwitch mode={mode} onChange={setMode} otherName={otherName} dot={mode === 'mera' && unread > 0} />
+        {member ? <ModeSwitch mode={mode} onChange={setMode} otherName={otherName} dot={mode === 'mera' && unread > 0} /> : <span className="topbar-gap" />}
         <SyncDot online={sync.online} live={sync.live} pending={pending} syncing={sync.syncing} />
-        <button className="avatar" style={{ '--c': COLORS[me] }} onClick={() => setSheet({ kind: 'settings' })} aria-label="Mera account">{names[me][0]}</button>
+        <button className="avatar" style={{ '--c': myColor }} onClick={() => setSheet({ kind: 'settings' })} aria-label="Mera account">{names[me][0]}</button>
       </header>
 
       <main>
+        {profile && !profile.google && !gHide && (
+          <motion.div className="bk-due g-due" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
+            <CloudUpload size={20} />
+            <span><b>Google se jodo</b><small>Warna app delete karne par data chala jayega</small></span>
+            <button className="btn small" onClick={() => setSheet({ kind: 'glink' })}>Jodo</button>
+            <button className="icon-btn" aria-label="Baad mein" onClick={() => { LS.set('khata.gHide', Date.now()); setGHide(true); }}>×</button>
+          </motion.div>
+        )}
         {backupDue && (
           <motion.div className="bk-due" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
             <ShieldCheck size={20} />
@@ -662,5 +798,28 @@ export default function App() {
         )}
       </AnimatePresence>
     </div>
+  );
+}
+
+// Chhota form: ek likhne ki jagah (username / naam)
+function TextForm({ initial, label, hint, prefix, onSave }) {
+  const [v, setV] = useState(initial);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (ev) => {
+    ev.preventDefault(); setErr(''); setBusy(true);
+    try { await onSave(v.trim()); } catch (e) { setErr(e.message); }
+    setBusy(false);
+  };
+  return (
+    <form className="form" onSubmit={submit}>
+      <label className="field">
+        <span className="field-label">{label}</span>
+        <span className="text-in">{prefix && <b>{prefix}</b>}<input value={v} autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={40} onChange={(e) => setV(prefix ? e.target.value.toLowerCase().replace(/\s/g, '') : e.target.value)} /></span>
+      </label>
+      {err && <p className="err">{err}</p>}
+      {hint && <p className="hint">{hint}</p>}
+      <button className="btn primary" disabled={busy || !v.trim() || v.trim() === initial}>Save</button>
+    </form>
   );
 }

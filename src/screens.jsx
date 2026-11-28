@@ -6,7 +6,7 @@ import EntryRow from './components/EntryRow';
 import { catOf, dayLabel, monthName, monthShort, rs, shortDay, thisMonth, visible, view, LS } from './lib';
 
 /* ---------------- Lock: account chuno, phir PIN ---------------- */
-export function Lock({ people, colors, onLogin, error, busy }) {
+export function Lock({ people, colors, onLogin, error, busy, onBack }) {
   const [who, setWho] = useState(LS.get('khata.lastUser'));
   const [pin, setPin] = useState('');
   const person = people.find((p) => p.id === who);
@@ -21,6 +21,7 @@ export function Lock({ people, colors, onLogin, error, busy }) {
   if (!person) {
     return (
       <div className="lock">
+        {onBack && <button className="lock-back" onClick={onBack}><ChevronLeft size={18} /> Wapis</button>}
         <div className="lock-top">
           <img src="/icons/icon-192.png" alt="" className="lock-logo" />
           <h1>Dosti Khata</h1>

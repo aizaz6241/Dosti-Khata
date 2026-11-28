@@ -1031,3 +1031,24 @@ body[data-mode="dosti"] .acc-opt.add { border-color: #A9CDBE; }
 /* Dollar wala qarz: rupay mein kitna */
 .contact-bal .conv { display: block; font-size: 12.5px; font-weight: 600; color: var(--muted); margin-top: 2px; }
 .cur-pick { margin-bottom: 4px; }
+
+/* ---------- Google login / welcome / app lock ---------- */
+.welcome-actions { width: 100%; max-width: 330px; display: grid; gap: 10px; margin-top: 34px; justify-items: center; }
+.welcome-actions .btn { width: 100%; }
+.g-wrap { width: 100%; display: grid; justify-items: center; gap: 6px; min-height: 44px; }
+.g-btn { width: 100%; display: flex; justify-content: center; min-height: 44px; }
+.or-line { width: 100%; display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; margin: 6px 0 2px; }
+.or-line::before, .or-line::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.link-btn { margin-top: 22px; color: var(--pine-2); font-weight: 700; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.welcome .brand { margin-top: 18px; }
+.warn-text { color: var(--due); }
+.sheet-text { font-size: 15px; line-height: 1.5; }
+.set-row.accent { background: #E8F0FF; color: #1E2878; }
+.set-row.static { cursor: default; }
+.set-row.static svg { color: var(--pine-2); }
+.topbar-gap { flex: 1; }
+.text-in { display: flex; align-items: center; gap: 2px; height: 52px; border: 1.5px solid var(--line); border-radius: 14px; padding: 0 14px; background: var(--surface); }
+.text-in:focus-within { border-color: var(--pine-2); }
+.text-in b { color: var(--muted); font-size: 17px; }
+.text-in input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font-size: 17px; }
+.g-due { background: #E8F0FF; color: #1E2878; }

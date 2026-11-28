@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createStore } from './store.js';
-import { computeLedger, other, dueBefore } from './ledger.js';
+import { computeLedger, other, dueBefore, groupLedger } from './ledger.js';
 import { setupPush } from './push.js';
 import { snapshot, diff, shareOf } from './activity.js';
 import { createAI } from './ai.js';
@@ -148,7 +148,7 @@ async function loadKhatas() {
 }
 async function khataBetween(a, b, by) {
   const pk = pairKey(a, b);
-  const ex = [...khatas.values()].find((k) => k.pair === pk);
+  const ex = [...khatas.values()].find((k) => k.pair === pk && !isGroup(k));
   if (ex) return { k: ex, created: false };
   const k = await store.khatas.create({ _id: 'k_' + crypto.randomBytes(9).toString('hex'), members: [a, b], pair: pk, createdBy: by, nicknames: {} });
   khatas.set(k._id, k);
@@ -156,8 +156,16 @@ async function khataBetween(a, b, by) {
 }
 const publicUser = (id) => ({ id, name: nameOf(id), username: users.get(id)?.username || null });
 function khataView(k, me) {
+  if (k.type === 'group') {
+    const ghost = (id) => (k.ghosts || []).find((g) => g.id === id);
+    return {
+      id: k._id, type: 'group', name: k.name, admin: k.admin, members: k.members, createdAt: k.createdAt,
+      people: k.members.map((id) => (ghost(id) ? { id, name: ghost(id).name, ghost: true } : publicUser(id))),
+      pending: k.admin === me ? (k.pending || []).map((p) => publicUser(p.id)) : [],
+    };
+  }
   const otherId = k.members.find((m) => m !== me);
-  return { id: k._id, members: k.members, other: publicUser(otherId), nickname: k.nicknames?.[me] || '', createdAt: k.createdAt };
+  return { id: k._id, type: 'pair', members: k.members, other: publicUser(otherId), nickname: k.nicknames?.[me] || '', createdAt: k.createdAt };
 }
 
 // Token PIN se juda hai: PIN badlo to purane sab login khud band. Har token 180 din chalta hai (app khud naya leti rehti hai).
@@ -271,7 +279,7 @@ async function runReminders(now, force) {
   for (const r of rows) { const k = kOf(r); if (!byK.has(k)) byK.set(k, []); byK.get(k).push(r); }
   const books = [...khatas.values()].map((k) => {
     const kr = byK.get(k._id) || [];
-    return { k, rows: kr, ledger: computeLedger(kr, k.members) };
+    return { k, rows: kr, ledger: isGroup(k) ? null : computeLedger(kr, k.members), pairs: isGroup(k) ? groupLedger(kr, k.members).pairs : null };
   });
 
   // Raat 10 baje: aaj ka hisaab (har bande ko ek hi notification, sab khaton ka)
@@ -279,11 +287,13 @@ async function runReminders(now, force) {
     const ran = await once(`daily:${t.date}`, async () => {
       const per = new Map();
       for (const b of books) {
-        const n = b.rows.filter((r) => r.date === t.date && (r.type !== 'expense' || Number(r.shares?.[other(r.paidBy, b.k.members)] || 0) > 0)).length;
+        const n = b.rows.filter((r) => r.date === t.date && (isGroup(b.k) || r.type !== 'expense' || Number(r.shares?.[other(r.paidBy, b.k.members)] || 0) > 0)).length;
         for (const m of b.k.members) {
+          if (!users.has(m)) continue; // sirf-naam wale log
           const x = per.get(m) || { n: 0, open: [] };
           x.n += n;
-          if (b.ledger.balance.amount > 0) x.open.push(b.ledger.balance);
+          if (b.ledger?.balance.amount > 0) x.open.push(b.ledger.balance);
+          for (const p of b.pairs || []) if (p.from === m || p.to === m) x.open.push(p);
           per.set(m, x);
         }
       }
@@ -309,6 +319,7 @@ async function runReminders(now, force) {
   if (force === 'monthly' || (t.day >= 1 && t.day <= 5 && t.mins >= 9 * 60 && t.mins < 21 * 60)) {
     let any = false;
     for (const b of books) {
+      if (!b.ledger) continue; // group: roz wali notification kaafi
       const due = dueBefore(b.ledger, t.month);
       if (!(due.amount > 0)) continue;
       const ran = await once(`monthly:${t.date}:${b.k._id}`, async () => {
@@ -399,16 +410,16 @@ app.post('/api/account/name', async (req, res, next) => {
 const codeSig = (kind, id, exp) => crypto.createHmac('sha256', SECRET).update(`khata:${kind}:${id}:${exp}`).digest('hex').slice(0, 32);
 const makeCode = (kind, id, secs) => { const exp = Math.floor(Date.now() / 1000) + secs; return `${kind}.${id}.${exp}.${codeSig(kind, id, exp)}`; };
 function readCode(code, kind) {
-  const m = /^([ql])\.([A-Za-z0-9_]{1,40})\.(\d{10})\.([a-f0-9]{32})$/.exec(String(code || '').trim());
+  const m = /^([qljc])\.([A-Za-z0-9_-]{1,80})\.(\d{10})\.([a-f0-9]{32})$/.exec(String(code || '').trim());
   if (!m || m[1] !== kind) return { error: 'Yeh code sahi nahi.' };
-  if (Number(m[3]) < Date.now() / 1000) return { error: kind === 'q' ? 'QR purana ho gaya. Dost se naya QR dikhane ko kaho.' : 'Link purana ho gaya. Dost se naya link mangwao.' };
-  if (!safeEq(m[4], codeSig(m[1], m[2], m[3])) || !users.has(m[2])) return { error: 'Yeh code sahi nahi.' };
+  if (Number(m[3]) < Date.now() / 1000) return { error: kind === 'q' ? 'QR purana ho gaya. Dost se naya QR dikhane ko kaho.' : 'Link purana ho gaya. Naya link mangwao.' };
+  if (!safeEq(m[4], codeSig(m[1], m[2], m[3])) || (['q', 'l'].includes(kind) && !users.has(m[2]))) return { error: 'Yeh code sahi nahi.' };
   return { id: m[2] };
 }
 const asks = new Map(); setInterval(() => asks.clear(), 3600e3).unref();
 const tooMany = (me) => { const n = (asks.get(me) || 0) + 1; asks.set(me, n); return n > 40; };
 async function closeInvites(a, b, status) {
-  for (const i of [...await store.invites.all({ from: a, to: b, status: 'pending' }), ...await store.invites.all({ from: b, to: a, status: 'pending' })]) {
+  for (const i of [...await store.invites.all({ from: a, to: b, status: 'pending' }), ...await store.invites.all({ from: b, to: a, status: 'pending' })].filter((x) => !x.group)) {
     await store.invites.update(String(i._id), { status });
   }
 }
@@ -460,8 +471,8 @@ app.post('/api/khatas/request', async (req, res, next) => { // username se reque
     const ex = [...khatas.values()].find((k) => k.pair === pairKey(req.me, to._id));
     if (ex) return res.json({ khata: khataView(ex, req.me), exists: true });
     // Us ne pehle hi mujhe request bheji hui hai? To seedha khata
-    if ((await store.invites.all({ from: to._id, to: req.me, status: 'pending' })).length) return res.json(await startKhata(req.me, to._id));
-    if ((await store.invites.all({ from: req.me, to: to._id, status: 'pending' })).length) return res.json({ sent: true, again: true, to: publicUser(to._id) });
+    if ((await store.invites.all({ from: to._id, to: req.me, status: 'pending' })).some((i) => !i.group)) return res.json(await startKhata(req.me, to._id));
+    if ((await store.invites.all({ from: req.me, to: to._id, status: 'pending' })).some((i) => !i.group)) return res.json({ sent: true, again: true, to: publicUser(to._id) });
     await store.invites.create({ from: req.me, to: to._id, status: 'pending' });
     broadcast('khatas', { at: Date.now() }, [req.me, to._id]);
     push.notify(to._id, { title: 'Khata request', body: `${nameOf(req.me)} (@${users.get(req.me)?.username}) aap ke saath khata shuru karna chahta hai.`, tag: 'req-' + req.me, url: '/?requests=1' }).catch(() => {});
@@ -486,11 +497,251 @@ app.post('/api/khatas/requests/:id/:act', async (req, res, next) => {
       return res.json({ ok: true });
     }
     if (act !== 'accept') return res.status(400).json({ error: 'Ghalat kaam.' });
+    if (inv.group) { // group ki dawat: seedha shamil
+      let k = khatas.get(inv.group);
+      if (!isGroup(k)) { await store.invites.update(String(inv._id), { status: 'cancelled' }); return res.status(404).json({ error: 'Yeh group ab nahi raha.' }); }
+      if (!k.members.includes(req.me)) {
+        if (k.members.length >= GROUP_MAX) return res.status(400).json({ error: 'Group bhar gaya hai.' });
+        k = await saveK(k, { members: [...k.members, req.me], pending: (k.pending || []).filter((p) => p.id !== req.me) });
+      }
+      await store.invites.update(String(inv._id), { status: 'accepted' });
+      tellK(k);
+      push.notify(inv.from, { title: k.name, body: `${nameOf(req.me)} group mein aa gaya.`, tag: 'gacc-' + k._id, url: '/?khata=' + k._id }).catch(() => {});
+      return res.json({ khata: khataView(k, req.me), created: false });
+    }
     const r = await startKhata(req.me, inv.from);
     push.notify(inv.from, { title: 'Request qabool', body: `${nameOf(req.me)} ne aap ki khata request qabool kar li.`, tag: 'req-ok-' + req.me, url: '/?khata=' + r.khata.id }).catch(() => {});
     res.json(r);
   } catch (e) { next(e); }
 });
+
+/* ---------------- Group khata ---------------- */
+// Har do logon ka alag hisaab (jis ka karz hai usi ko dena). Admin = banane wala. Zyada se zyada 50 log.
+const GROUP_MAX = 50;
+const isGroup = (k) => k?.type === 'group';
+const ghostOf = (k, id) => (k?.ghosts || []).find((g) => g.id === id);
+const nameIn = (k, id) => ghostOf(k, id)?.name || nameOf(id);
+const rowsOfK = async (k) => (await store.entries.all()).filter((r) => kOf(r) === k._id);
+async function saveK(k, patch) { const u = await store.khatas.update(k._id, patch); khatas.set(k._id, u); return u; }
+const tellK = (k) => broadcast('khatas', { at: Date.now() }, k.members.filter((m) => users.has(m)));
+const isFriend = (a, b) => [...khatas.values()].some((k) => !isGroup(k) && k.pair === pairKey(a, b));
+async function memberBalanced(k, id) {
+  const gl = groupLedger(await rowsOfK(k), k.members);
+  return !gl.pairs.some((b) => b.from === id || b.to === id);
+}
+function groupOr404(req, res, adminOnly) {
+  const k = khatas.get(req.params.id);
+  if (!isGroup(k) || !inKhata(k, req.me)) { res.status(404).json({ error: 'Group nahi mila.' }); return null; }
+  if (adminOnly && k.admin !== req.me) { res.status(403).json({ error: 'Yeh kaam sirf group ka admin kar sakta hai.' }); return null; }
+  return k;
+}
+// Ghost (sirf naam) ki jagah asli banda: group aur us ki sab entries mein
+async function replaceMember(k, oldId, newId) {
+  if (k.members.includes(newId)) throw Object.assign(new Error('Yeh banda pehle se group mein hai.'), { status: 400 });
+  for (const r of await rowsOfK(k)) {
+    const patch = {};
+    if (r.paidBy === oldId) patch.paidBy = newId;
+    if (r.from === oldId) patch.from = newId;
+    if (r.to === oldId) patch.to = newId;
+    if (r.shares && oldId in r.shares) { const sh = { ...r.shares, [newId]: r.shares[oldId] }; delete sh[oldId]; patch.shares = sh; }
+    if (Object.keys(patch).length) await store.entries.update(String(r._id), patch);
+  }
+  return saveK(k, {
+    members: k.members.map((m) => (m === oldId ? newId : m)),
+    ghosts: (k.ghosts || []).map((g) => (g.id === oldId ? { ...g, claimedBy: newId } : g)),
+    pending: (k.pending || []).filter((p) => p.id !== newId),
+  });
+}
+function cleanGroup(body, who, k) {
+  const type = body.type === 'payment' ? 'payment' : 'expense';
+  const amount = Math.round(Number(body.amount) * 100) / 100;
+  if (!(amount > 0) || amount > 1e9) throw new Error('Raqam sahi likhein.');
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || '')) ? body.date : new Date().toISOString().slice(0, 10);
+  const note = String(body.note || '').replace(/[<>]/g, '').slice(0, 120).trim();
+  const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.time || '')) ? body.time : undefined;
+  const base = { type, amount, date, time, note, updatedBy: who };
+  if (type === 'payment') {
+    if (!k.members.includes(body.from) || !k.members.includes(body.to) || body.from === body.to) throw new Error('Kis ne kis ko diye? chunein.');
+    return { ...base, category: 'payment', from: body.from, to: body.to };
+  }
+  if (!k.members.includes(body.paidBy)) throw new Error('Kis ne pay kiya? chunein.');
+  const shares = {};
+  let sum = 0;
+  for (const [id, v] of Object.entries(body.shares || {})) {
+    if (!k.members.includes(id)) throw new Error('Hissa sirf group ke logon ka.');
+    const n = Math.round(Number(v) * 100) / 100;
+    if (!(n >= 0)) throw new Error('Hissa sahi likhein.');
+    if (n > 0) { shares[id] = n; sum += n; }
+  }
+  if (!Object.keys(shares).length) throw new Error('Kharcha kin mein baantna hai? chunein.');
+  if (Math.abs(sum - amount) > 0.05) throw new Error('Sab ke hisson ka jama kul raqam ke barabar ho.');
+  const CATS = ['khana', 'chai', 'sauda', 'program', 'petrol', 'kiraya', 'ghar', 'bill', 'salon', 'kapray', 'dawai', 'ticket', 'other'];
+  return { ...base, category: CATS.includes(body.category) ? body.category : 'other', paidBy: body.paidBy, split: body.split === 'custom' ? 'custom' : 'equal', shares };
+}
+async function tellGroup(k, row, action, me) {
+  try {
+    const by = nameIn(k, me);
+    const note = row.note ? `: ${row.note}` : '';
+    for (const m of k.members) {
+      if (m === me || !users.has(m)) continue;
+      let line;
+      if (row.type === 'expense') {
+        const share = Number(row.shares?.[m] || 0);
+        if (!(share > 0) && row.paidBy !== m) continue;
+        line = row.paidBy === m ? `Aap ke naam ${rsTxt(row.amount)} ka kharcha${note}` : `${nameIn(k, row.paidBy)} ne ${rsTxt(row.amount)} diye${note}. Aap ka hissa ${rsTxt(share)}`;
+      } else {
+        if (row.to !== m && row.from !== m) continue;
+        line = row.to === m ? `${nameIn(k, row.from)} ne aap ko ${rsTxt(row.amount)} diye${note}` : `Aap ki taraf se ${nameIn(k, row.to)} ko ${rsTxt(row.amount)}${note}`;
+      }
+      const title = { create: `${k.name}: ${by} ne nayi entry likhi`, update: `${k.name}: ${by} ne entry badli`, delete: `${k.name}: ${by} ne entry hata di` }[action];
+      await push.notify(m, { title, body: line, tag: 'entry-' + (row.clientId || row._id), url: '/?khata=' + k._id });
+    }
+  } catch (e) { console.error('Group notify nahi hua:', e.message); }
+}
+
+app.post('/api/groups', async (req, res, next) => { // naya group: naam + doston ko dawat
+  try {
+    const name = cleanName(req.body?.name).slice(0, 40);
+    if (name.length < 2) return res.status(400).json({ error: 'Group ka naam likho.' });
+    if (myKhatas(req.me).filter(isGroup).length >= 100) return res.status(400).json({ error: 'Bohat groups ban gaye.' });
+    const id = 'k_g' + crypto.randomBytes(9).toString('hex');
+    const k = await store.khatas.create({ _id: id, type: 'group', name, admin: req.me, members: [req.me], pair: 'g:' + id, createdBy: req.me, nicknames: {}, ghosts: [], pending: [] });
+    khatas.set(k._id, k);
+    const invited = [];
+    for (const uid of (Array.isArray(req.body?.invite) ? req.body.invite : []).slice(0, GROUP_MAX)) {
+      if (!users.has(uid) || uid === req.me || !isFriend(req.me, uid)) continue;
+      await store.invites.create({ from: req.me, to: uid, status: 'pending', group: k._id });
+      push.notify(uid, { title: 'Group ki dawat', body: `${nameOf(req.me)} ne aap ko "${name}" group mein bulaya hai.`, tag: 'ginv-' + k._id, url: '/?requests=1' }).catch(() => {});
+      invited.push(uid);
+    }
+    broadcast('khatas', { at: Date.now() }, [req.me, ...invited]);
+    res.status(201).json({ khata: khataView(k, req.me), invited: invited.length });
+  } catch (e) { next(e); }
+});
+app.post('/api/groups/:id/invite', async (req, res, next) => { // admin: doston ko bulao
+  try {
+    const k = groupOr404(req, res, true); if (!k) return;
+    let n = 0;
+    for (const uid of (Array.isArray(req.body?.invite) ? req.body.invite : []).slice(0, GROUP_MAX)) {
+      if (!users.has(uid) || k.members.includes(uid) || !isFriend(req.me, uid)) continue;
+      if ((await store.invites.all({ to: uid, group: k._id, status: 'pending' })).length) continue;
+      if (k.members.length + n >= GROUP_MAX) break;
+      await store.invites.create({ from: req.me, to: uid, status: 'pending', group: k._id });
+      push.notify(uid, { title: 'Group ki dawat', body: `${nameOf(req.me)} ne aap ko "${k.name}" group mein bulaya hai.`, tag: 'ginv-' + k._id, url: '/?requests=1' }).catch(() => {});
+      broadcast('khatas', { at: Date.now() }, uid);
+      n++;
+    }
+    res.json({ invited: n });
+  } catch (e) { next(e); }
+});
+app.post('/api/groups/:id/ghost', async (req, res, next) => { // admin: sirf naam se (jo app par nahi)
+  try {
+    const k = groupOr404(req, res, true); if (!k) return;
+    const name = cleanName(req.body?.name).slice(0, 30);
+    if (name.length < 2) return res.status(400).json({ error: 'Naam likho.' });
+    if (k.members.length >= GROUP_MAX) return res.status(400).json({ error: `Group mein ${GROUP_MAX} se zyada log nahi.` });
+    const g = { id: 'g_' + crypto.randomBytes(6).toString('hex'), name };
+    const u = await saveK(k, { members: [...k.members, g.id], ghosts: [...(k.ghosts || []), g] });
+    tellK(u);
+    res.json(khataView(u, req.me));
+  } catch (e) { next(e); }
+});
+app.post('/api/groups/:id/link', (req, res) => { // group ka link / QR (7 din). Kholne wala admin ki manzoori ke baad aata hai.
+  const k = groupOr404(req, res); if (!k) return;
+  const ghost = req.body?.ghost && ghostOf(k, req.body.ghost) && !ghostOf(k, req.body.ghost).claimedBy ? req.body.ghost : null;
+  if (ghost && k.admin !== req.me) return res.status(403).json({ error: 'Sirf admin.' });
+  const code = ghost ? makeCode('c', `${k._id}-${ghost}`, 7 * 86400) : makeCode('j', k._id, 7 * 86400);
+  res.json({ code, url: `${req.protocol}://${req.get('host')}/?k=${encodeURIComponent(code)}` });
+});
+function readGroupCode(code) {
+  const kind = String(code || '').slice(0, 1);
+  if (!['j', 'c'].includes(kind)) return { error: 'Yeh code sahi nahi.' };
+  const c = readCode(code, kind);
+  if (c.error) return c;
+  const [gid, ghost] = c.id.split('-');
+  const k = khatas.get(gid);
+  if (!isGroup(k)) return { error: 'Yeh group ab nahi raha.' };
+  if (ghost && (!ghostOf(k, ghost) || ghostOf(k, ghost).claimedBy || !k.members.includes(ghost))) return { error: 'Yeh link istemal ho chuka hai.' };
+  return { k, ghost: ghost || null };
+}
+app.post('/api/groups/join/info', (req, res) => {
+  const c = readGroupCode(req.body?.code);
+  if (c.error) return res.status(400).json({ error: c.error });
+  res.json({ group: { id: c.k._id, name: c.k.name, count: c.k.members.length, admin: nameIn(c.k, c.k.admin) }, ghost: c.ghost ? ghostOf(c.k, c.ghost).name : null, member: c.k.members.includes(req.me), pending: (c.k.pending || []).some((p) => p.id === req.me) });
+});
+app.post('/api/groups/join', async (req, res, next) => {
+  try {
+    if (tooMany(req.me)) return res.status(429).json({ error: 'Thori der baad.' });
+    const c = readGroupCode(req.body?.code);
+    if (c.error) return res.status(400).json({ error: c.error });
+    let k = c.k;
+    if (k.members.includes(req.me)) return res.json({ khata: khataView(k, req.me), member: true });
+    if (c.ghost) { // admin ne is naam ke liye link bheja: seedha us ki jagah
+      k = await replaceMember(k, c.ghost, req.me);
+      tellK(k);
+      push.notify(k.admin, { title: k.name, body: `${nameOf(req.me)} group mein aa gaya (${ghostOf(k, c.ghost)?.name} ki jagah).`, tag: 'gjoin-' + k._id, url: '/?khata=' + k._id }).catch(() => {});
+      return res.json({ khata: khataView(k, req.me), member: true });
+    }
+    if (k.members.length >= GROUP_MAX) return res.status(400).json({ error: 'Group bhar gaya hai.' });
+    if (!(k.pending || []).some((p) => p.id === req.me)) k = await saveK(k, { pending: [...(k.pending || []), { id: req.me, at: new Date().toISOString() }] });
+    tellK(k);
+    push.notify(k.admin, { title: `${k.name}: join ki darkhwast`, body: `${nameOf(req.me)} (@${users.get(req.me)?.username}) group mein aana chahta hai.`, tag: 'gpend-' + k._id, url: '/?khata=' + k._id }).catch(() => {});
+    res.json({ pending: true, group: { id: k._id, name: k.name } });
+  } catch (e) { next(e); }
+});
+app.post('/api/groups/:id/pending/:uid/:act', async (req, res, next) => { // admin: haan / nahi. Haan mein kisi naam (ghost) ki jagah bhi de sakta hai.
+  try {
+    let k = groupOr404(req, res, true); if (!k) return;
+    const p = (k.pending || []).find((x) => x.id === req.params.uid);
+    if (!p) return res.status(404).json({ error: 'Darkhwast nahi mili.' });
+    if (req.params.act === 'approve') {
+      const ghost = req.body?.ghost;
+      if (ghost) {
+        if (!ghostOf(k, ghost) || ghostOf(k, ghost).claimedBy || !k.members.includes(ghost)) return res.status(400).json({ error: 'Yeh naam group mein nahi.' });
+        k = await replaceMember(k, ghost, p.id);
+      } else {
+        if (k.members.length >= GROUP_MAX) return res.status(400).json({ error: 'Group bhar gaya hai.' });
+        k = await saveK(k, { members: [...k.members, p.id], pending: k.pending.filter((x) => x.id !== p.id) });
+      }
+      push.notify(p.id, { title: k.name, body: 'Aap group mein shamil ho gaye.', tag: 'gok-' + k._id, url: '/?khata=' + k._id }).catch(() => {});
+    } else k = await saveK(k, { pending: k.pending.filter((x) => x.id !== p.id) });
+    tellK(k); broadcast('khatas', { at: Date.now() }, p.id);
+    res.json(khataView(k, req.me));
+  } catch (e) { next(e); }
+});
+app.post('/api/groups/:id/remove/:uid', async (req, res, next) => { // admin: kisi ko nikalo (hisaab barabar ho to)
+  try {
+    const k = groupOr404(req, res, true); if (!k) return;
+    const uid = req.params.uid;
+    if (!k.members.includes(uid) || uid === req.me) return res.status(400).json({ error: 'Yeh banda nahi nikal sakta.' });
+    if (!(await memberBalanced(k, uid))) return res.status(400).json({ error: `${nameIn(k, uid)} ka hisaab abhi baqi hai. Pehle barabar karo, phir nikalo.` });
+    const u = await saveK(k, { members: k.members.filter((m) => m !== uid) });
+    tellK(k);
+    res.json(khataView(u, req.me));
+  } catch (e) { next(e); }
+});
+app.post('/api/groups/:id/leave', async (req, res, next) => {
+  try {
+    const k = groupOr404(req, res); if (!k) return;
+    if (!(await memberBalanced(k, req.me))) return res.status(400).json({ error: 'Aap ka hisaab abhi baqi hai. Pehle barabar karo, phir group chhoro.' });
+    const members = k.members.filter((m) => m !== req.me);
+    const admin = k.admin === req.me ? members.find((m) => users.has(m)) || null : k.admin;
+    await saveK(k, { members, admin });
+    tellK(k); broadcast('khatas', { at: Date.now() }, req.me);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+app.put('/api/groups/:id', async (req, res, next) => { // admin: naam badlo
+  try {
+    const k = groupOr404(req, res, true); if (!k) return;
+    const name = cleanName(req.body?.name).slice(0, 40);
+    if (name.length < 2) return res.status(400).json({ error: 'Group ka naam likho.' });
+    const u = await saveK(k, { name });
+    tellK(u);
+    res.json(khataView(u, req.me));
+  } catch (e) { next(e); }
+});
+
 // Dost ka naam sirf mere liye (nickname)
 app.put('/api/khatas/:id/nickname', async (req, res, next) => {
   try {
@@ -556,6 +807,7 @@ app.post('/api/ai/parse', async (req, res, next) => {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(String(today || '')) ? today : new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
     const k = khatas.get(req.body?.khataId || LEGACY_K);
     if (!inKhata(k, req.me)) return res.status(403).json({ error: 'Yeh khata aap ka nahi.' });
+    if (isGroup(k)) return res.status(400).json({ error: 'Group mein bol kar likhna abhi nahi. Haath se likho.' });
     const otherId = other(req.me, k.members);
     const names = { [req.me]: nameOf(req.me), [otherId]: nameOf(otherId) };
     res.json(await ai.parse({ me: req.me, otherId, names, audio, mime, text, today: day }));
@@ -583,6 +835,7 @@ async function tellOther(row, action, me, act) {
   try {
     const k = khatas.get(kOf(row));
     if (!k) return;
+    if (isGroup(k)) return tellGroup(k, row, action, me);
     const IDS = k.members; // is khate ke dono log
     const to = other(me, IDS);
     const by = nameOf(me);
@@ -749,14 +1002,14 @@ app.get('/api/entries', async (req, res, next) => {
       store.entries.all(), store.activity.recent(1000),
       store.invites.all({ to: req.me, status: 'pending' }), store.invites.all({ from: req.me, status: 'pending' }),
     ]);
-    const mine = rows.filter((r) => mineK.has(kOf(r))).map((r) => viewFor(r, req.me)).filter(Boolean).map((r) => ({ ...r, khataId: kOf(r) }));
+    const mine = rows.filter((r) => mineK.has(kOf(r))).map((r) => (isGroup(mineK.get(kOf(r))) ? r : viewFor(r, req.me))).filter(Boolean).map((r) => ({ ...r, khataId: kOf(r) }));
     const activity = all.filter((a) => {
       const k = mineK.get(kOf(a));
-      return k && (a.by === req.me || shareOf(a.before, k.members) > 0 || shareOf(a.after, k.members) > 0);
-    }).map((a) => actFor(a, req.me)).filter(Boolean).map((a) => ({ ...a, khataId: kOf(a) }));
+      return k && (isGroup(k) || a.by === req.me || shareOf(a.before, k.members) > 0 || shareOf(a.after, k.members) > 0);
+    }).map((a) => (isGroup(mineK.get(kOf(a))) ? a : actFor(a, req.me))).filter(Boolean).map((a) => ({ ...a, khataId: kOf(a) }));
     const requests = {
-      incoming: inc.map((i) => ({ id: String(i._id), from: publicUser(i.from), at: i.createdAt })),
-      outgoing: out.map((i) => ({ id: String(i._id), to: publicUser(i.to), at: i.createdAt })),
+      incoming: inc.filter((i) => !i.group || isGroup(khatas.get(i.group))).map((i) => ({ id: String(i._id), from: publicUser(i.from), at: i.createdAt, ...(i.group ? { group: { id: i.group, name: khatas.get(i.group).name, count: khatas.get(i.group).members.length } } : {}) })),
+      outgoing: out.filter((i) => !i.group).map((i) => ({ id: String(i._id), to: publicUser(i.to), at: i.createdAt })),
     };
     res.set('Cache-Control', 'no-store').json({ me: req.me, people: publicPeople(), khatas: ks.map((k) => khataView(k, req.me)), requests, rows: mine, activity, at: Date.now() });
   }
@@ -769,7 +1022,7 @@ app.post('/api/entries', async (req, res, next) => {
     const clientId = /^[\w-]{8,64}$/.test(String(req.body.clientId || '')) ? req.body.clientId : undefined;
     const k = khatas.get(req.body.khataId || LEGACY_K);
     if (!inKhata(k, req.me)) return res.status(403).json({ error: 'Yeh khata aap ka nahi.' });
-    const data = { ...clean(req.body, req.me, k.members), khataId: k._id };
+    const data = { ...(isGroup(k) ? cleanGroup(req.body, req.me, k) : clean(req.body, req.me, k.members)), khataId: k._id };
     if (clientId) {
       const dup = await store.entries.find({ clientId });
       if (dup) {
@@ -784,15 +1037,16 @@ app.post('/api/entries', async (req, res, next) => {
       }
     }
     if (data.type !== 'expense' && req.body.screenshot) Object.assign(data, await saveShot(req.body.screenshot, req.me));
+    if (data.type !== 'expense' && data.to === req.me) Object.assign(data, { confirmedAt: new Date().toISOString(), confirmedBy: req.me }); // lene wale ne khud likha: tasdeeq ki zaroorat nahi
     const row = await store.entries.create({ ...data, clientId, createdBy: req.me });
-    res.status(201).json(viewFor(row, req.me));
+    res.status(201).json(isGroup(k) ? row : viewFor(row, req.me));
     changed('create', null, row, req.me);
   } catch (e) { e.status = e.status || 400; next(e); }
 });
 
 // Raqam ya bhejne wala badla to "mil gaye" ki tasdeeq dobara chahiye
 function keepConfirm(row, data) {
-  if (row.confirmedAt && (Number(data.amount) !== Number(row.amount) || data.from !== row.from || data.type !== row.type)) {
+  if (row.confirmedAt && (Number(data.amount) !== Number(row.amount) || data.from !== row.from || data.to !== row.to || data.type !== row.type)) {
     data.confirmedAt = null; data.confirmedBy = null;
   }
   return data;
@@ -823,7 +1077,7 @@ app.put('/api/entries/:id', async (req, res, next) => {
     if (!row) return;
     const k = khatas.get(kOf(row));
     if (!inKhata(k, req.me)) return res.status(403).json({ error: 'Yeh khata aap ka nahi.' });
-    const data = keepConfirm(row, clean(req.body, req.me, k.members));
+    const data = keepConfirm(row, isGroup(k) ? cleanGroup(req.body, req.me, k) : clean(req.body, req.me, k.members));
     if (req.body.screenshot && data.type !== 'expense') {
       Object.assign(data, await saveShot(req.body.screenshot, req.me));
       if (hasShot(row)) await dropShot(row);
@@ -832,7 +1086,7 @@ app.put('/api/entries/:id', async (req, res, next) => {
       Object.assign(data, { fileId: null, fileUrl: null, fileKey: null });
     }
     const updated = await store.entries.update(String(row._id), data);
-    res.json(viewFor(updated, req.me));
+    res.json(isGroup(k) ? updated : viewFor(updated, req.me));
     changed('update', row, updated, req.me);
   } catch (e) { e.status = e.status || 400; next(e); }
 });

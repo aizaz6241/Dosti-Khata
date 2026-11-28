@@ -67,11 +67,15 @@ function mongoStore(uri) {
   const Account = flex('Account'), Ptx = flex('Ptx'), Contact = flex('Contact'), Pref = flex('Pref'), Link = flex('Link');
   // Khate: do dost (members). pair = dono ids (sorted) taake ek jodi ka ek hi khata ho
   const Khata = mongoose.models.Khata || mongoose.model('Khata', new mongoose.Schema(
-    { _id: String, members: [String], pair: { type: String, index: { unique: true } }, createdBy: String, nicknames: { type: Object, default: {} } },
+    {
+      _id: String, members: [String], pair: { type: String, index: { unique: true } }, createdBy: String, nicknames: { type: Object, default: {} },
+      // Group: type 'group', naam, admin, sirf-naam wale log (ghosts), join ki darkhwastein (pending)
+      type: String, name: String, admin: String, ghosts: { type: Array, default: [] }, pending: { type: Array, default: [] },
+    },
     { timestamps: true, minimize: false }
   ));
   const Invite = mongoose.models.Invite || mongoose.model('Invite', new mongoose.Schema(
-    { from: { type: String, index: true }, to: { type: String, index: true }, status: String },
+    { from: { type: String, index: true }, to: { type: String, index: true }, status: String, group: String },
     { timestamps: true }
   ));
   const Meta = mongoose.models.Meta || mongoose.model('Meta', new mongoose.Schema({ _id: String, value: mongoose.Schema.Types.Mixed }));

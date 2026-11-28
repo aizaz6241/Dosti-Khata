@@ -16,7 +16,7 @@ export function snapshot(e) {
 // Doosre ka hissa (jo hisaab mein jata hai)
 export function shareOf(s, ids) {
   if (!s) return 0;
-  if (s.type !== 'expense') return Number(s.amount) || 0;
+  if (s.type !== 'expense' || (ids && ids.length > 2)) return Number(s.amount) || 0; // group: poori raqam
   return Number(s.shares?.[other(s.paidBy, ids)] || 0);
 }
 

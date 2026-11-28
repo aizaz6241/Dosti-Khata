@@ -14,8 +14,8 @@ export function colorOf(id) {
 }
 
 export default function KhataList({ list, me, requests, busy, onOpen, onAdd, onAccept, onReject, onCancel }) {
-  const lene = list.reduce((s, k) => s + (k.balance.amount > 0 && k.balance.to === me ? k.balance.amount : 0), 0);
-  const dene = list.reduce((s, k) => s + (k.balance.amount > 0 && k.balance.from === me ? k.balance.amount : 0), 0);
+  const lene = list.reduce((s, k) => s + k.lene, 0);
+  const dene = list.reduce((s, k) => s + k.dene, 0);
   const incoming = requests?.incoming || [];
   const outgoing = requests?.outgoing || [];
 
@@ -33,10 +33,17 @@ export default function KhataList({ list, me, requests, busy, onOpen, onAdd, onA
 
       {incoming.map((r) => (
         <motion.div key={r.id} className="confirm-card kl-req" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-          <div>
-            <strong>{r.from.name} khata shuru karna chahta hai</strong>
-            <span>@{r.from.username}. Qabool karo to dono ko ek jaisa hisaab nazar aayega.</span>
-          </div>
+          {r.group ? (
+            <div>
+              <strong>{r.from.name} ne aap ko "{r.group.name}" group mein bulaya</strong>
+              <span>{r.group.count} log. Qabool karo to group ka hisaab nazar aayega.</span>
+            </div>
+          ) : (
+            <div>
+              <strong>{r.from.name} khata shuru karna chahta hai</strong>
+              <span>@{r.from.username}. Qabool karo to dono ko ek jaisa hisaab nazar aayega.</span>
+            </div>
+          )}
           <button className="btn small ok" disabled={busy} onClick={() => onAccept(r.id)}><Check size={15} /> Qabool</button>
           <button className="btn small ghost-s" disabled={busy} onClick={() => onReject(r.id)}><X size={15} /> Nahi</button>
         </motion.div>
@@ -45,25 +52,26 @@ export default function KhataList({ list, me, requests, busy, onOpen, onAdd, onA
       {list.length === 0 ? (
         <div className="empty kl-empty">
           <span className="kl-empty-ic"><Users size={28} /></span>
-          <p><b>Abhi koi khata nahi.</b><br />Dost ka QR scan karo, uska username likho, ya WhatsApp par link bhejo.</p>
+          <p><b>Abhi koi khata nahi.</b><br />Dost ka QR scan karo, uska username likho, WhatsApp par link bhejo, ya group banao.</p>
           <button className="btn primary" onClick={onAdd}><UserPlus size={18} /> Dost jodo</button>
         </div>
       ) : (
         <div className="entries kl-list">
           {list.map((k, i) => {
-            const b = k.balance;
-            const inn = b.amount > 0 && b.to === me, out = b.amount > 0 && b.from === me;
+            const net = Math.round((k.lene - k.dene) * 100) / 100;
+            const inn = net > 0, out = net < 0;
+            const group = k.type === 'group';
             return (
               <motion.button key={k.id} className="entry kl-row" onClick={() => onOpen(k.id)} whileTap={{ scale: 0.985 }}
                 initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.03 }}>
-                <span className="who-av sm" style={{ '--c': k.color }}>{k.name[0]}{k.unread > 0 && <i className="kl-dot" />}</span>
+                <span className={'who-av sm' + (group ? ' grp' : '')} style={{ '--c': k.color }}>{group ? <Users size={18} /> : k.name[0]}{(k.unread > 0 || k.pending?.length > 0) && <i className="kl-dot" />}</span>
                 <span className="entry-main">
                   <span className="entry-title">{k.name}</span>
-                  <span className="entry-sub">{k.other.username ? '@' + k.other.username : ''}{k.unread > 0 ? ` · ${k.unread} naye` : ''}</span>
+                  <span className="entry-sub">{group ? `Group · ${k.members.length} log` : k.other.username ? '@' + k.other.username : ''}{k.pending?.length ? ` · ${k.pending.length} darkhwast` : ''}{k.unread > 0 ? ` · ${k.unread} naye` : ''}</span>
                 </span>
                 <span className={'kl-amt' + (inn ? ' in' : out ? ' out' : '')}>
-                  <b>{b.amount > 0 ? rs(b.amount) : 'Barabar'}</b>
-                  {b.amount > 0 && <small>{inn ? 'lene hain' : 'dene hain'}</small>}
+                  <b>{net ? rs(Math.abs(net)) : 'Barabar'}</b>
+                  {net !== 0 && <small>{inn ? 'lene hain' : 'dene hain'}</small>}
                 </span>
                 <ChevronRight size={18} className="muted-i" />
               </motion.button>

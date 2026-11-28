@@ -11,6 +11,7 @@ export function AddFriendMenu({ onPick }) {
     ['byuser', 'Username se', 'Dost ka @username likho, use request jayegi', AtSign, 'm-mv2'],
     ['whatsapp', 'WhatsApp par link bhejo', 'Dost link khole aur "Haan" dabaye', MessageCircle, 'm-in'],
     ['paste', 'Link ya code daalo', 'Kisi ne link bheja hai? Yahan daalo', Link2, 'm-gray'],
+    ['newgroup', 'Group khata banao', 'Trip, flat, office: kai log, sab ka alag hisaab', Users, 'm-loan'],
   ];
   return (
     <div className="chooser">
@@ -20,7 +21,6 @@ export function AddFriendMenu({ onPick }) {
           <span><strong>{l}</strong><small>{d}</small></span>
         </motion.button>
       ))}
-      <div className="soon-row"><Users size={18} /><span><strong>Group khata</strong><small>Jald aa raha hai</small></span></div>
     </div>
   );
 }
@@ -32,7 +32,7 @@ export function codeFrom(text) {
     const u = new URL(t);
     return u.searchParams.get('q') || u.searchParams.get('k') || '';
   } catch { /* seedha code */ }
-  return /^[ql]\.[A-Za-z0-9_]{1,40}\.\d{10}\.[a-f0-9]{32}$/.test(t) ? t : '';
+  return /^[qljc]\.[A-Za-z0-9_-]{1,80}\.\d{10}\.[a-f0-9]{32}$/.test(t) ? t : '';
 }
 
 // Apna QR: har 4 minute naya (purane ka screenshot bekaar)

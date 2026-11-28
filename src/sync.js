@@ -26,7 +26,8 @@ export function normalize(body, ids) {
 
 const isEntries = (op) => !op.col || op.col === 'entries';
 
-export function applyQueue(rows, queue, me, ids) {
+// idsFor(khataId) -> us khate ke dono log
+export function applyQueue(rows, queue, me, idsFor) {
   const out = rows.map((r) => ({ ...r }));
   const find = (key) => out.findIndex((r) => keyOf(r) === key || String(r._id) === key);
   for (const op of queue.filter(isEntries)) {
@@ -35,7 +36,8 @@ export function applyQueue(rows, queue, me, ids) {
     if (op.kind === 'confirm') { if (i >= 0) out[i] = { ...out[i], confirmedAt: new Date(op.at).toISOString(), confirmedBy: me, pending: true }; continue; }
     const body = op.body || {};
     const shot = body.screenshot ? { fileUrl: body.screenshot } : body.removeScreenshot ? { fileUrl: null, fileId: null } : {};
-    const data = { ...normalize(body, ids), ...shot, pending: true };
+    const khataId = (i >= 0 ? out[i].khataId : null) || body.khataId || 'k_legacy';
+    const data = { ...normalize(body, idsFor(khataId)), ...shot, khataId, pending: true };
     if (op.kind === 'create' && i < 0) out.push({ ...data, _id: op.key, clientId: op.key, createdBy: me, createdAt: new Date(op.at).toISOString() });
     else if (i >= 0) {
       const prev = out[i];
@@ -101,12 +103,15 @@ function mergeBody(a, b) {
 export function useKhata({ token, me, onError, onUnauthorized, onRemote }) {
   const [rows, setRows] = useState(() => LS.get(ROWS, null));
   const [activity, setActivity] = useState(() => LS.get('khata.activity', []));
+  const [khatas, setKhatas] = useState(() => LS.get('khata.khatas', null)); // mere sab khate (dost)
+  const [requests, setRequests] = useState(() => LS.get('khata.requests', { incoming: [], outgoing: [] }));
   const [mine, setMine] = useState(() => LS.get('khata.mine', EMPTY_MINE));
   const meRef = useRef(me);
   useEffect(() => { // log out / doosra banda: pichle bande ka hisaab memory mein bhi na rahe
     if (meRef.current === me) return;
     meRef.current = me;
     setRows(LS.get(ROWS, null)); setActivity(LS.get('khata.activity', [])); setMine(LS.get('khata.mine', EMPTY_MINE));
+    setKhatas(LS.get('khata.khatas', null)); setRequests(LS.get('khata.requests', { incoming: [], outgoing: [] }));
   }, [me]);
   const [queue, setQueue] = useState([]);
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -148,6 +153,8 @@ export function useKhata({ token, me, onError, onUnauthorized, onRemote }) {
       LS.set(ROWS, r.rows);
       setActivity(r.activity || []);
       LS.set('khata.activity', r.activity || []);
+      if (r.khatas) { setKhatas(r.khatas); LS.set('khata.khatas', r.khatas); }
+      if (r.requests) { setRequests(r.requests); LS.set('khata.requests', r.requests); }
       setOnline(true);
       const m = await api('/me/data').catch(() => null);
       if (m && qVer.current === v0) { setMine(m); LS.set('khata.mine', m); }
@@ -249,6 +256,7 @@ export function useKhata({ token, me, onError, onUnauthorized, onRemote }) {
       es = new EventSource('/api/stream?s=' + encodeURIComponent(ticket));
       es.addEventListener('hello', () => { setLive(true); setOnline(true); flush(); });
       es.addEventListener('mine', () => pull());
+      es.addEventListener('khatas', () => pull()); // nayi request / naya khata
       es.addEventListener('change', (ev) => {
         pull();
         try { const d = JSON.parse(ev.data || '{}'); if (d.by && d.by !== cb.current.me) cb.current.onRemote?.(d); } catch { /* */ }
@@ -264,5 +272,5 @@ export function useKhata({ token, me, onError, onUnauthorized, onRemote }) {
   }, [token, pull, flush]);
 
   const myQueue = useMemo(() => queue.filter((o) => !o.by || o.by === me), [queue, me]);
-  return { rows, activity, mine, queue: myQueue, online, live, syncing, enqueue, pull, flush };
+  return { rows, activity, mine, khatas, requests, queue: myQueue, online, live, syncing, enqueue, pull, flush };
 }

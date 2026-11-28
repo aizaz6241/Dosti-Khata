@@ -13,7 +13,9 @@ Aizaz aur Abdullah ka saanjha hisaab. React + Vite (PWA) frontend, Express + Mon
 - Google se login (ek Google = ek account), ya bina login (baad mein Google jod lo)
 - Purane accounts (Aizaz, Abdullah) "Purana account (naam + PIN)" se, phir Settings se Google jodo
 - App lock PIN sirf phone par hota hai (server par nahi)
-- Dosti khata aur Bazario payout abhi sirf Aizaz-Abdullah ke liye; naye log sirf "Mera Hisaab" chalate hain
+- Har dost ka alag khata (khatas collection). Dost jodo: QR scan (5 min ka code), @username request, ya WhatsApp link (7 din)
+- Purana Aizaz-Abdullah khata = `k_legacy`; jin entries par khataId nahi woh isi ka hissa
+- Nickname sirf apne liye. AI aur Bazario payout abhi sirf Aizaz-Abdullah
 - Local test: `GOOGLE_FAKE=1` (sirf bina MONGODB_URI)
 
 ## Chalana

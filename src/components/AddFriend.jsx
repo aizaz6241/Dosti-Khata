@@ -1,0 +1,126 @@
+// Dost jodna: QR scan, apna QR, username, WhatsApp link, link/code paste
+import { useEffect, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
+import { ScanLine, QrCode, AtSign, MessageCircle, Link2, Users, RefreshCw, Camera } from 'lucide-react';
+import { api } from '../lib';
+
+export function AddFriendMenu({ onPick }) {
+  const items = [
+    ['scan', 'QR scan karo', 'Dost saamne hai? Us ka QR scan karo, khata foran shuru', ScanLine, 'm-in'],
+    ['myqr', 'Mera QR dikhao', 'Dost aap ka QR scan kare', QrCode, 'm-mv'],
+    ['byuser', 'Username se', 'Dost ka @username likho, use request jayegi', AtSign, 'm-mv2'],
+    ['whatsapp', 'WhatsApp par link bhejo', 'Dost link khole aur "Haan" dabaye', MessageCircle, 'm-in'],
+    ['paste', 'Link ya code daalo', 'Kisi ne link bheja hai? Yahan daalo', Link2, 'm-gray'],
+  ];
+  return (
+    <div className="chooser">
+      {items.map(([id, l, d, I, c], i) => (
+        <motion.button key={id} whileTap={{ scale: 0.97 }} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} onClick={() => onPick(id)}>
+          <span className={'ch-icon entry-icon ' + c}><I size={22} /></span>
+          <span><strong>{l}</strong><small>{d}</small></span>
+        </motion.button>
+      ))}
+      <div className="soon-row"><Users size={18} /><span><strong>Group khata</strong><small>Jald aa raha hai</small></span></div>
+    </div>
+  );
+}
+
+// Link ya QR ke andar se code nikalo
+export function codeFrom(text) {
+  const t = String(text || '').trim();
+  try {
+    const u = new URL(t);
+    return u.searchParams.get('q') || u.searchParams.get('k') || '';
+  } catch { /* seedha code */ }
+  return /^[ql]\.[A-Za-z0-9_]{1,40}\.\d{10}\.[a-f0-9]{32}$/.test(t) ? t : '';
+}
+
+// Apna QR: har 4 minute naya (purane ka screenshot bekaar)
+export function MyQr({ name, onScanInstead }) {
+  const [img, setImg] = useState('');
+  const [user, setUser] = useState('');
+  const [err, setErr] = useState('');
+  const [left, setLeft] = useState(0);
+  const load = async () => {
+    setErr('');
+    try {
+      const r = await api('/khatas/qr');
+      const url = `${location.origin}/?q=${encodeURIComponent(r.code)}`;
+      const QR = (await import('qrcode')).default;
+      setImg(await QR.toDataURL(url, { margin: 1, width: 560, errorCorrectionLevel: 'M', color: { dark: '#0F3D33', light: '#FFFFFF' } }));
+      setUser(r.username || '');
+      setLeft(Math.min(240, r.ttl - 20));
+    } catch (e) { setErr(e.message); }
+  };
+  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (!img) return;
+    const t = setInterval(() => setLeft((s) => { if (s <= 1) { load(); return 0; } return s - 1; }), 1000);
+    return () => clearInterval(t);
+  }, [img]);
+  return (
+    <div className="qr-box">
+      <div className="qr-card">
+        {img ? <img src={img} alt="Mera QR code" /> : <span className="spinner" />}
+      </div>
+      <strong className="qr-name">{name}</strong>
+      {user && <span className="qr-user">@{user}</span>}
+      {err ? <p className="err">{err}</p> : <p className="hint"><RefreshCw size={12} /> Hifazat ke liye QR har thori der baad badalta hai{left ? ` (${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')})` : ''}</p>}
+      <p className="hint">Dost apni Dosti Khata app mein <b>+ → QR scan karo</b> se ise scan kare.</p>
+      <button className="btn ghost wide" onClick={onScanInstead}><ScanLine size={18} /> Main scan karunga</button>
+    </div>
+  );
+}
+
+// Camera se QR scan
+export function QrScan({ onCode }) {
+  const video = useRef(null);
+  const [err, setErr] = useState('');
+  const done = useRef(false);
+  useEffect(() => {
+    let scanner, dead = false;
+    (async () => {
+      try {
+        const QrScanner = (await import('qr-scanner')).default;
+        if (dead || !video.current) return;
+        scanner = new QrScanner(video.current, (r) => {
+          const code = codeFrom(r?.data || r);
+          if (code && !done.current) { done.current = true; scanner.stop(); onCode(code); }
+        }, { preferredCamera: 'environment', highlightScanRegion: true, highlightCodeOutline: true, returnDetailedScanResult: true, maxScansPerSecond: 8 });
+        await scanner.start();
+      } catch (e) {
+        if (!dead) setErr('Camera nahi khula. Phone ki Settings mein is app ko camera ki ijazat do, ya "Link ya code daalo" use karo.');
+      }
+    })();
+    return () => { dead = true; scanner?.stop(); scanner?.destroy(); };
+  }, []);
+  return (
+    <div className="qr-box">
+      <div className="scan-wrap">
+        <video ref={video} playsInline muted />
+        {!err && <span className="scan-hint"><Camera size={14} /> Dost ka QR camera ke saamne rakho</span>}
+      </div>
+      {err && <p className="err">{err}</p>}
+    </div>
+  );
+}
+
+// Link khol kar: "X aap ke saath khata shuru karna chahta hai"
+export function LinkAccept({ code, onAccept, onDone }) {
+  const [info, setInfo] = useState(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api('/khatas/link/info', { method: 'POST', body: { code } }).then(setInfo).catch((e) => setErr(e.message)); }, [code]);
+  if (err) return <div className="form"><p className="err">{err}</p><button className="btn ghost wide" onClick={onDone}>Theek hai</button></div>;
+  if (!info) return <div className="qr-box"><span className="spinner" /></div>;
+  return (
+    <div className="form link-accept">
+      <span className="who-av huge" style={{ '--c': '#0F8A6E' }}>{info.from.name[0]}</span>
+      <p className="sheet-text"><b>{info.from.name}</b> (@{info.from.username}) aap ke saath khata shuru karna chahta hai.</p>
+      {info.existing
+        ? <button className="btn primary wide" onClick={() => onAccept(null, info.existing)}>Khata pehle se hai, kholo</button>
+        : <button className="btn primary wide" disabled={busy} onClick={async () => { setBusy(true); try { await onAccept(code); } catch (e) { setErr(e.message); } setBusy(false); }}>Haan, khata shuru karo</button>}
+      <button className="btn ghost wide" onClick={onDone}>Abhi nahi</button>
+    </div>
+  );
+}

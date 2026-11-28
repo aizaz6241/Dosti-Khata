@@ -1052,3 +1052,57 @@ body[data-mode="dosti"] .acc-opt.add { border-color: #A9CDBE; }
 .text-in b { color: var(--muted); font-size: 17px; }
 .text-in input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font-size: 17px; }
 .g-due { background: #E8F0FF; color: #1E2878; }
+
+/* ---------- Khate (sab dost) ---------- */
+.kl-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.kl-tile { border-radius: 20px; padding: 14px 16px; display: grid; gap: 2px; background: var(--surface); }
+.kl-tile small { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.kl-tile b { font-family: var(--display); font-size: 24px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.kl-tile.in b { color: var(--ok); }
+.kl-tile.out b { color: #B7791F; }
+.kl-req { margin: 0 0 14px; }
+.kl-req .btn { display: inline-flex; gap: 5px; }
+.kl-list { margin-bottom: 14px; }
+.kl-row { cursor: pointer; }
+.kl-row .who-av { position: relative; }
+.kl-dot { position: absolute; top: -1px; right: -1px; width: 11px; height: 11px; border-radius: 50%; background: var(--due); border: 2px solid var(--surface); }
+.kl-amt { display: grid; justify-items: end; gap: 1px; flex: none; }
+.kl-amt b { font-family: var(--display); font-size: 16px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.kl-amt small { font-size: 11.5px; color: var(--muted); }
+.kl-amt.in b { color: var(--ok); }
+.kl-amt.out b { color: #B7791F; }
+.kl-label { font-size: 13px; font-weight: 700; color: var(--muted); margin: 4px 6px 8px; }
+.kl-empty { padding: 30px 22px; }
+.kl-empty p { line-height: 1.5; }
+.kl-empty p b { color: var(--ink); }
+.kl-empty-ic { width: 58px; height: 58px; border-radius: 19px; display: grid; place-items: center; background: #E3F0EA; color: var(--pine); }
+.entry-sub svg { vertical-align: -1px; }
+.soon-row { display: flex; gap: 14px; align-items: center; padding: 14px 16px; border-radius: 20px; border: 1.5px dashed var(--line); color: var(--muted); }
+.soon-row span { display: grid; gap: 1px; }
+.soon-row strong { font-family: var(--display); font-size: 16px; }
+.soon-row small { font-size: 12.5px; }
+.chooser .ch-icon.entry-icon { width: 48px; height: 48px; border-radius: 15px; }
+
+/* Khate ke andar: wapis + dost ka naam */
+.k-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -4px 0 12px; }
+.k-back { display: inline-flex; align-items: center; gap: 2px; height: 38px; padding: 0 12px 0 6px; border-radius: 12px; color: var(--pine-2); font-weight: 700; font-size: 14.5px; background: var(--surface); flex: none; }
+.k-back:active { background: var(--line); }
+.k-who { display: flex; align-items: center; gap: 10px; min-width: 0; text-align: right; }
+.k-who > span:last-child { display: grid; min-width: 0; }
+.k-who b { font-family: var(--display); font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-who small { font-size: 12px; color: var(--muted); }
+.k-who .who-av.sm { order: 2; width: 36px; height: 36px; font-size: 15px; }
+
+/* QR */
+.qr-box { display: grid; justify-items: center; gap: 8px; text-align: center; padding-bottom: 6px; }
+.qr-card { width: min(270px, 74vw); aspect-ratio: 1; background: #fff; border-radius: 26px; padding: 16px; display: grid; place-items: center; box-shadow: 0 1px 0 var(--line), 0 18px 34px -22px rgba(15, 61, 51, .45); }
+.qr-card img { width: 100%; height: 100%; image-rendering: pixelated; }
+.qr-name { font-family: var(--display); font-size: 22px; margin-top: 6px; }
+.qr-user { color: var(--pine-2); font-weight: 700; }
+.qr-box .hint svg { vertical-align: -1px; }
+.qr-box .btn { margin-top: 6px; }
+.scan-wrap { position: relative; width: 100%; aspect-ratio: 1; max-height: 62vh; border-radius: 24px; overflow: hidden; background: #0B1F1A; }
+.scan-wrap video { width: 100%; height: 100%; object-fit: cover; }
+.scan-hint { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: inline-flex; gap: 6px; align-items: center; background: rgba(0,0,0,.55); color: #fff; font-size: 13px; padding: 7px 12px; border-radius: 99px; white-space: nowrap; }
+.link-accept { justify-items: center; text-align: center; }
+.link-accept .btn { width: 100%; }

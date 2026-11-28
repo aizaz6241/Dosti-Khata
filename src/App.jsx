@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Home as HomeIcon, BookOpen, BarChart3, Plus, Receipt, ArrowUpRight, LogOut, KeyRound, Smartphone, HandCoins, Bell, BellOff, RefreshCw, History, Mic, ArrowDownLeft, ArrowLeftRight, CalendarDays, Landmark, Users, Undo2, Grip, ListOrdered, FileDown, Target, Coins, UserRound, ShieldCheck, Link2, Download, AtSign, Pencil, Lock as LockIcon, LockOpen, CloudUpload, BadgeCheck } from 'lucide-react';
+import { Home as HomeIcon, BookOpen, BarChart3, Plus, Receipt, ArrowUpRight, LogOut, KeyRound, Smartphone, HandCoins, Bell, BellOff, RefreshCw, History, Mic, ArrowDownLeft, ArrowLeftRight, CalendarDays, Landmark, Users, Undo2, Grip, ListOrdered, FileDown, Target, Coins, UserRound, ShieldCheck, Link2, Download, AtSign, Pencil, Lock as LockIcon, LockOpen, CloudUpload, BadgeCheck, ChevronLeft, UserPlus } from 'lucide-react';
 import { api, LS, thisMonth, haptic, nowTime, today } from './lib';
 import { computeLedger, monthStats } from '../server/ledger.js';
 import { useKhata, applyQueue, applyMine, newId } from './sync';
@@ -22,6 +22,8 @@ import EntryDetail from './components/EntryDetail';
 import { ExpenseForm, PaymentForm, PinForm } from './components/Forms';
 import { Home, Khata, Mahina, InstallGuide } from './screens';
 import Welcome from './components/Welcome';
+import KhataList, { colorOf } from './components/KhataList';
+import { AddFriendMenu, MyQr, QrScan, LinkAccept, codeFrom } from './components/AddFriend';
 import { GoogleButton } from './google';
 import { AppLockScreen, AppLockForm, hasAppLock, clearAppLock } from './applock';
 import ActivityView, { relevant } from './components/Activity';
@@ -73,46 +75,72 @@ export default function App() {
   const [installHidden, setInstallHidden] = useState(LS.get('khata.installHidden', false));
   const toastT = useRef();
 
-  const names = useMemo(() => {
-    const n = Object.fromEntries(people.map((p) => [p.id, p.name]));
-    if (me && !n[me]) n[me] = profile?.name || 'Aap';
-    return n;
-  }, [people, me, profile]);
-  const myColor = COLORS[me] || '#1E2878';
-  const otherId = people.map((p) => p.id).find((p) => p !== me);
+  const myColor = COLORS[me] || colorOf(me);
 
   const say = (t) => { setToast(t); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(''), 2600); };
 
   const pushRef = useRef(null);
   const logout = useCallback(() => {
     pushRef.current?.disable?.().catch?.(() => {});
-    ['khata.token', 'khata.rows', 'khata.me', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.profile', 'khata.gHide'].forEach(LS.del);
-    clearAppLock(); setLockOn(false); setLocked(false);
+    ['khata.token', 'khata.rows', 'khata.me', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.profile', 'khata.gHide', 'khata.khatas', 'khata.requests', 'khata.active', 'khata.seenK'].forEach(LS.del);
+    clearAppLock(); setLockOn(false); setLocked(false); setActiveKRaw(null);
     setToken(null); setMe(null); setProfile(null);
   }, []);
 
-  const ids = useMemo(() => people.map((p) => p.id), [people]);
   const sync = useKhata({ token: token && me ? token : null, me, onError: (m) => say('Sync nahi hui: ' + m), onUnauthorized: logout, onRemote: () => { chime(); haptic([30, 40, 30]); } });
   const pushState = usePush({ token, me });
   pushRef.current = pushState;
 
-  // Hisaab phone par hi banta hai (offline bhi)
+  // ---- Khate: har dost ka alag. activeK = abhi kaun sa khata khula hai ----
+  const [activeK, setActiveKRaw] = useState(LS.get('khata.active', null));
+  const setActiveK = (id) => { setActiveKRaw(id); if (id) LS.set('khata.active', id); else LS.del('khata.active'); setTabs2((t) => ({ ...t, dosti: 'home' })); window.scrollTo({ top: 0 }); };
+  const [seenK, setSeenK] = useState(LS.get('khata.seenK', {})); // har khate mein badlav kab tak dekh liye
+  const seenAct = LS.get('khata.seenAct', 0); // purana (sirf ek khata wala) hisaab
+  const khataMeta = useMemo(() => {
+    if (sync.khatas) return sync.khatas;
+    // Pehli dafa (server se list aane se pehle): purana khata
+    const o = people.find((p) => p.id !== me);
+    return member && o ? [{ id: 'k_legacy', members: DEFAULT_PEOPLE.map((p) => p.id), other: { id: o.id, name: o.name, username: o.id }, nickname: '' }] : [];
+  }, [sync.khatas, people, me, member]);
+  const idsFor = useCallback((kid) => khataMeta.find((k) => k.id === (kid || 'k_legacy'))?.members || DEFAULT_PEOPLE.map((p) => p.id), [khataMeta]);
+  const allRows = useMemo(() => (sync.rows && me ? applyQueue(sync.rows, sync.queue, me, idsFor) : null), [sync.rows, sync.queue, me, idsFor]);
+  const khataList = useMemo(() => {
+    const list = khataMeta.map((k) => {
+      const rows = (allRows || []).filter((r) => (r.khataId || 'k_legacy') === k.id);
+      const seen = seenK[k.id] ?? seenAct;
+      const unread = (sync.activity || []).filter((a) => (a.khataId || 'k_legacy') === k.id && a.by !== me && new Date(a.at).getTime() > seen).length;
+      const last = rows.reduce((m, r) => { const t = String(r.createdAt || r.date || ''); return t > m ? t : m; }, String(k.createdAt || ''));
+      return { ...k, name: k.nickname || k.other.name, color: colorOf(k.other.id), balance: computeLedger(rows, k.members).balance, unread, last };
+    });
+    return list.sort((a, b) => (b.last > a.last ? 1 : b.last < a.last ? -1 : 0));
+  }, [khataMeta, allRows, sync.activity, seenK, me]);
+  const active = khataList.find((k) => k.id === activeK) || null;
+  const otherId = active?.other.id || null;
+  const ids = useMemo(() => (active ? active.members : [me, '_koi']), [active, me]);
+  const names = useMemo(() => {
+    const n = { [me]: DEFAULT_PEOPLE.find((p) => p.id === me)?.name || profile?.name || 'Aap' };
+    if (active) n[otherId] = active.name;
+    return n;
+  }, [me, profile, active, otherId]);
+  const colors = useMemo(() => ({ ...COLORS, [me]: myColor, ...(active ? { [otherId]: active.color } : {}) }), [me, myColor, active, otherId]);
+  const khataPeople = useMemo(() => ids.map((id) => ({ id, name: names[id] || 'Dost' })), [ids, names]);
+
+  // Hisaab phone par hi banta hai (offline bhi): sirf khule hue khate ka
   const data = useMemo(() => {
-    if (!sync.rows || !me) return null;
-    const rows = applyQueue(sync.rows, sync.queue, me, ids);
+    if (!allRows || !me) return null;
+    const rows = active ? allRows.filter((r) => (r.khataId || 'k_legacy') === active.id) : [];
     const ledger = computeLedger(rows, ids);
     const months = [...new Set(rows.map((r) => String(r.date).slice(0, 7)))].sort().reverse();
     // Har entry ke saath us ki tabdeeliyon ki history
-    const activity = (sync.activity || []).filter((a) => relevant(a, me, ids));
+    const activity = active ? (sync.activity || []).filter((a) => (a.khataId || 'k_legacy') === active.id && relevant(a, me, ids)) : [];
     const hist = {};
     for (const a of [...activity].reverse()) (hist[a.key] ||= []).push(a);
     const entries = ledger.entries.map((e) => {
       const h = hist[e.clientId || e._id] || [];
       return { ...e, history: h, edits: h.filter((a) => a.action === 'update') };
     });
-    return { people, me, rows, ...ledger, entries, activity, stats: monthStats(rows, ids, month), homeStats: monthStats(rows, ids, thisMonth()), months };
-  }, [sync.rows, sync.activity, sync.queue, me, ids, people, month]);
-  const [seenAct, setSeenAct] = useState(LS.get('khata.seenAct', 0));
+    return { people: khataPeople, me, rows, ...ledger, entries, activity, stats: monthStats(rows, ids, month), homeStats: monthStats(rows, ids, thisMonth()), months };
+  }, [allRows, sync.activity, me, ids, khataPeople, month, active]);
   // Din badalne par (raat 12 baje, ya app subah khule) hisaab khud naye din/mahine par
   const [dayKey, setDayKey] = useState(today());
   useEffect(() => {
@@ -137,8 +165,10 @@ export default function App() {
     const mine = applyMine(sync.mine, sync.queue, me);
     setCustomCats(mine.prefs?.customCats);
     const rates = effectiveRates(mine.prefs, live?.rates);
-    const rows = data?.rows || [];
-    const flows = khataFlows(mine.links, rows, me); // khate ki entries jo kisi account se judi hain
+    const rows = allRows || []; // sab doston ke khate
+    const friendOf = Object.fromEntries(khataList.map((k) => [k.id, k.name]));
+    const kOfRow = new Map(rows.map((r) => [String(r.clientId || r._id), r.khataId || 'k_legacy']));
+    const flows = khataFlows(mine.links, rows, me).map((f) => ({ ...f, friend: friendOf[kOfRow.get(String(f.entryId))] })); // khate ki entries jo kisi account se judi hain
     const allTx = [...mine.ptx, ...flows];
     const spend = sharedSpend(rows, me); // khate mein mera hissa = mera kharcha
     const balances = accountBalances(mine.accounts, allTx);
@@ -150,8 +180,7 @@ export default function App() {
       for (const [cur, v] of Object.entries(p.balance)) net += toPKR(v, cur, rates) ?? 0;
       if (net > 0) owedToMe += net; else iOwe += -net;
     }
-    const b = data?.balance;
-    if (b?.amount > 0) { if (b.from === me) iOwe += b.amount; else owedToMe += b.amount; }
+    for (const k of khataList) { const b = k.balance; if (b.amount > 0) { if (b.from === me) iOwe += b.amount; else owedToMe += b.amount; } }
     const linkOf = Object.fromEntries(mine.links.map((l) => [String(l.entryId), l.accountId]));
     const reportFor = (m) => monthReport(mine.ptx, mine.accounts, m, rates, spend);
     const reportRange = (p) => {
@@ -162,12 +191,12 @@ export default function App() {
     const budget = Number(mine.prefs?.budget) || 0;
     const catBudgets = mine.prefs?.catBudgets || {};
     return { mine, rates, balances, people, worth, owedToMe, iOwe, allTx, spend, linkOf, reportFor, reportRange, minDate, budget, catBudgets, report: reportFor(meraMonth) };
-  }, [sync.mine, sync.queue, me, meraMonth, live, data, dayKey]);
+  }, [sync.mine, sync.queue, me, meraMonth, live, allRows, khataList, dayKey]);
 
   // Khud backup: waqt ho gaya to Android par file khud save, iPhone par ek tap wala card
   const [backupDue, setBackupDue] = useState(false);
   const autoRan = useRef(false);
-  const latest = useRef({}); latest.current = { data, mine: sync.mine, queue: sync.queue, people };
+  const latest = useRef({}); latest.current = { data, mine: sync.mine, queue: sync.queue, people, allRows };
   const dataReady = !!data && !!sync.rows;
   useEffect(() => {
     if (!token || !me || !dataReady || autoRan.current) return;
@@ -179,9 +208,9 @@ export default function App() {
     setTimeout(async () => {
       const L = latest.current;
       const mineNow = applyMine(L.mine, L.queue, me);
-      if ((mineNow.ptx.length + (L.data?.rows?.length || 0)) === 0) { LS.set(BK, { ...c, last: Date.now() }); return; }
+      if ((mineNow.ptx.length + (L.allRows?.length || 0)) === 0) { LS.set(BK, { ...c, last: Date.now() }); return; }
       if (isIOS()) { setBackupDue(true); return; }
-      try { await saveBackup(buildBackup({ me, names: Object.fromEntries(L.people.map((p) => [p.id, p.name])), mine: mineNow, rows: L.data.rows }), { share: false }); LS.set(BK, { ...c, last: Date.now() }); say('Backup khud phone mein save ho gaya (Downloads)'); }
+      try { await saveBackup(buildBackup({ me, names: Object.fromEntries(L.people.map((p) => [p.id, p.name])), mine: mineNow, rows: L.allRows || [] }), { share: false }); LS.set(BK, { ...c, last: Date.now() }); say('Backup khud phone mein save ho gaya (Downloads)'); }
       catch { setBackupDue(true); }
     }, 5000);
   }, [token, me, dataReady]);
@@ -217,7 +246,6 @@ export default function App() {
     if (!token) return;
     api('/account').then((p) => {
       setProfile(p); LS.set('khata.profile', p);
-      if (!p.member) setModeRaw('mera');
     }).catch(() => {});
   }, [token]);
   // App lock: app background mein 30 second se zyada rahe to dobara PIN
@@ -238,7 +266,7 @@ export default function App() {
   // App icon ko daba kar shortcut (Naya kharcha / Paise bheje)
   useEffect(() => {
     const add = new URLSearchParams(location.search).get('add');
-    if (member && ['expense', 'payment', 'loan'].includes(add)) { setModeRaw('dosti'); setSheet({ kind: add }); history.replaceState(null, '', '/'); }
+    if (member && ['expense', 'payment', 'loan'].includes(add)) { setModeRaw('dosti'); setActiveK(LS.get('khata.active') || 'k_legacy'); setSheet({ kind: add }); history.replaceState(null, '', '/'); }
   }, []);
 
   useEffect(() => {
@@ -262,7 +290,6 @@ export default function App() {
   const applyLogin = (r) => {
     LS.set('khata.token', r.token); LS.set('khata.me', r.me); LS.set('khata.people', r.people);
     if (r.profile) { LS.set('khata.profile', r.profile); setProfile(r.profile); }
-    if (r.profile && !r.profile.member) { LS.set('khata.mode', 'mera'); setModeRaw('mera'); }
     setPeople(r.people); setMe(r.me); setToken(r.token);
   };
   const login = async (user, pin, reset) => { // purana account: naam + PIN
@@ -328,7 +355,8 @@ export default function App() {
     else if (mera.linkOf[entryKey]) await sync.enqueue({ col: 'links', kind: 'delete', key });
   };
   const save = async (raw, entry) => {
-    const { _link, ...body } = raw;
+    const { _link, ...rest } = raw;
+    const body = { ...rest, khataId: entry?.khataId || activeK || 'k_legacy' };
     const key = entry ? keyOf(entry) : newId();
     await sync.enqueue(entry ? { kind: 'update', key, body } : { kind: 'create', key, body });
     if (_link !== undefined) await setLink(key, _link);
@@ -369,10 +397,69 @@ export default function App() {
     } finally { setBusy(false); }
   };
 
-  const unread = data ? data.activity.filter((a) => a.by !== me && new Date(a.at).getTime() > seenAct).length : 0;
-  useEffect(() => { // Badlav dekh liye
-    if (mode === 'dosti' && tab === 'activity' && unread) { const t = Date.now(); setSeenAct(t); LS.set('khata.seenAct', t); }
-  }, [mode, tab, unread]);
+  const unread = active ? active.unread : 0;
+  const unreadAll = khataList.reduce((n, k) => n + k.unread, 0);
+  useEffect(() => { // Badlav dekh liye (sirf is khate ke)
+    if (mode === 'dosti' && active && tab === 'activity' && unread) { const t = { ...LS.get('khata.seenK', {}), [active.id]: Date.now() }; setSeenK(t); LS.set('khata.seenK', t); }
+  }, [mode, tab, unread, active]);
+
+  // Link / QR / notification se app khuli: ?khata= ?k= ?q= ?requests=
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    if (['khata', 'k', 'q', 'requests'].some((x) => q.has(x))) { LS.set('khata.deeplink', location.search); history.replaceState(null, '', '/'); }
+  }, []);
+  useEffect(() => {
+    if (!token || !me || !sync.khatas) return;
+    const dl = LS.get('khata.deeplink');
+    if (!dl) return;
+    LS.del('khata.deeplink');
+    const q = new URLSearchParams(dl);
+    setModeRaw('dosti'); LS.set('khata.mode', 'dosti');
+    if (q.get('khata')) setActiveK(q.get('khata'));
+    else if (q.get('k')) setSheet({ kind: 'linkaccept', code: q.get('k') });
+    else if (q.get('q')) joinQr(q.get('q'));
+    else setActiveK(null);
+  }, [token, me, sync.khatas]);
+
+
+  // ---- Dost jodna ----
+  const openKhata = async (id) => { await sync.pull(); setModeRaw('dosti'); LS.set('khata.mode', 'dosti'); setActiveK(id); };
+  async function joinQr(code) {
+    setSheet(null);
+    try { const r = await api('/khatas/join', { method: 'POST', body: { code } }); haptic([20, 30, 20]); await openKhata(r.khata.id); say(r.created ? `${r.khata.other.name} ke saath khata shuru ho gaya` : `${r.khata.other.name} ke saath khata pehle se hai`); }
+    catch (e) { say(e.message); }
+  }
+  const acceptLink = async (code, existing) => {
+    if (existing) { setSheet(null); return openKhata(existing); }
+    const r = await api('/khatas/link/accept', { method: 'POST', body: { code } });
+    setSheet(null); haptic(15); await openKhata(r.khata.id); say(`${r.khata.other.name} ke saath khata shuru ho gaya`);
+  };
+  const requestUser = async (username) => {
+    const r = await api('/khatas/request', { method: 'POST', body: { username } });
+    if (r.khata) { setSheet(null); await openKhata(r.khata.id); say(r.exists ? 'Is dost ke saath khata pehle se hai' : `${r.khata.other.name} ke saath khata shuru ho gaya`); return; }
+    setSheet(null); sync.pull(); say(r.again ? 'Request pehle hi bheji hui hai' : `Request bhej di. @${r.to.username} qabool karega to khata shuru`);
+  };
+  const shareLink = async () => {
+    try {
+      const r = await api('/khatas/link', { method: 'POST' });
+      const text = `Assalam o Alaikum! Dosti Khata par mere saath hisaab rakho. Yeh link kholo aur "Haan" dabao:\n${r.url}`;
+      if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+      window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+    } catch (e) { say(e.message); }
+  };
+  const reqAct = async (id, act) => {
+    setBusy(true);
+    try {
+      const r = await api(`/khatas/requests/${id}/${act}`, { method: 'POST' });
+      if (act === 'accept' && r.khata) { await openKhata(r.khata.id); say(`${r.khata.other.name} ke saath khata shuru ho gaya`); }
+      else { await sync.pull(); say(act === 'reject' ? 'Request hata di' : 'Request wapas le li'); }
+    } catch (e) { say(e.message); }
+    setBusy(false);
+  };
+  const saveNick = async (nickname) => {
+    await api(`/khatas/${active.id}/nickname`, { method: 'PUT', body: { nickname } });
+    await sync.pull(); setSheet(null); say(nickname ? 'Naam save ho gaya' : 'Asli naam wapis');
+  };
 
   if (!token || !me) return <Welcome people={people} colors={COLORS} onLogin={login} error={loginErr} busy={busy} onGoogle={googleLogin} onGuest={guestLogin} welcomeErr={welcomeErr} />;
   if (locked && lockOn) return <AppLockScreen name={names[me]} google={!!profile?.google} onUnlock={() => setLocked(false)} onLogout={logout} />;
@@ -385,17 +472,17 @@ export default function App() {
   const byKey = Object.fromEntries(data.entries.map((e) => [e.clientId || e._id, e]));
   const add = (kind, opts = {}) => { haptic(); setSheet({ kind, ...opts }); };
   const balance = data.balance;
-  const common = { me, otherId, names, colors: COLORS };
+  const common = { me, otherId, names, colors };
 
-  const otherName = member ? names[otherId] : undefined;
-  const goShared = () => { setMode('dosti'); setTabs2((t) => ({ ...t, dosti: 'khata' })); };
+  const otherName = active ? active.name : undefined;
+  const goShared = (id) => { setMode('dosti'); setActiveKRaw(id); LS.set('khata.active', id); setTabs2((t) => ({ ...t, dosti: 'khata' })); };
   const openTxn = (t) => (t.synthetic ? (byKey[t.entryId] ? open(byKey[t.entryId]) : null) : setSheet({ kind: 'ptx', row: t }));
   const pdf = async (period) => {
     say('PDF ban raha hai...');
     try {
       const { exportPdf } = await import('./mine/pdf.js');
       const range = period && period.kind !== 'all' ? { from: period.from, to: period.to, label: periodLabel(period) } : null;
-      const r = await exportPdf({ name: names[me], mine: mera.mine, balances: mera.balances, people: mera.people, worth: mera.worth, shared: data, me, names, rates: mera.rates, spend: mera.spend, allTx: mera.allTx, range, reportRange: mera.reportRange });
+      const r = await exportPdf({ name: names[me], mine: mera.mine, balances: mera.balances, people: mera.people, worth: mera.worth, shared: active ? data : null, me, names, rates: mera.rates, spend: mera.spend, allTx: mera.allTx, range, reportRange: mera.reportRange });
       if (r !== 'cancel') say(r === 'shared' ? 'PDF tayyar' : 'PDF download ho gaya');
     } catch (e) { say('PDF nahi bana: ' + e.message); }
   };
@@ -423,12 +510,13 @@ export default function App() {
         await sync.enqueue({ col, kind: 'create', key, body }); n++;
       }
     }
-    const curE = have(data.rows);
+    const curE = have(allRows || []);
     for (const e of b.shared || []) {
       const key = String(e.clientId || e._id || '');
       if (!key || curE.has(key) || e.createdBy !== me) continue;
       const { _id, clientId, createdBy, createdAt, updatedAt, __v, fileId, fileUrl, fileKey, confirmedAt, confirmedBy, ...body } = e;
-      if (body.type === 'expense') body.owed = Number(body.shares?.[ids.find((p) => p !== body.paidBy)] || 0); // server ko hissa chahiye
+      body.khataId = e.khataId || 'k_legacy';
+      if (body.type === 'expense') body.owed = Number(body.shares?.[idsFor(body.khataId).find((p) => p !== body.paidBy)] || 0); // server ko hissa chahiye
       await sync.enqueue({ kind: 'create', key, body }); n++;
     }
     const p = b.mine.prefs || {};
@@ -441,7 +529,7 @@ export default function App() {
   const prefsBase = { rates: mera.mine.prefs?.rates || {}, manual: mera.mine.prefs?.manual || [], budget: Number(mera.mine.prefs?.budget) || 0, customCats: mera.mine.prefs?.customCats || [], catBudgets: mera.mine.prefs?.catBudgets || {} };
   const addCategory = (c) => { sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...prefsBase, customCats: [...prefsBase.customCats, c] } }); haptic(10); say(`"${c.label}" category ban gayi`); };
   const savePrefs = async (b, msg) => { await sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...prefsBase, ...b } }); setSheet(null); doneMsg(msg); };
-  const mcommon = { mine: mera.mine, otherName, rates: mera.rates, live, onRates: () => setSheet({ kind: 'rates' }), onNewAccount: () => setSheet({ kind: 'account-edit' }), onOpenAccount: (a) => setSheet({ kind: 'account', row: a }), onAdd: (type) => setSheet({ kind: 'ptx', preset: { type } }) };
+  const mcommon = { mine: mera.mine, otherName: otherName || (khataList.length === 1 ? khataList[0].name : undefined), rates: mera.rates, live, onRates: () => setSheet({ kind: 'rates' }), onNewAccount: () => setSheet({ kind: 'account-edit' }), onOpenAccount: (a) => setSheet({ kind: 'account', row: a }), onAdd: (type) => setSheet({ kind: 'ptx', preset: { type } }) };
 
   const screens = mode === 'dosti' ? {
     home: <Home data={data} {...common} onAdd={add} onOpen={open} goKhata={() => setTab('khata')}
@@ -451,7 +539,7 @@ export default function App() {
       canNotify={pushState.supported && !pushState.on && !LS.get('khata.notifyHidden')} onNotify={notifyToggle} />,
     khata: <Khata data={data} {...common} onOpen={open} month={khataMonth} setMonth={setKhataMonth} />,
     mahina: <Mahina data={data} {...common} setMonth={setMonth} />,
-    activity: <ActivityView activity={data.activity} me={me} ids={ids} names={names} colors={COLORS} byKey={byKey} onOpen={open} />,
+    activity: <ActivityView activity={data.activity} me={me} ids={ids} names={names} colors={colors} byKey={byKey} onOpen={open} />,
   } : {
     home: <MeraHome {...mcommon} allTx={mera.allTx} balances={mera.balances} report={mera.report} worth={mera.worth} owedToMe={mera.owedToMe} iOwe={mera.iOwe} budget={mera.budget} catBudgets={mera.catBudgets} onBudget={() => setSheet({ kind: 'budget' })}
       onOpenTxn={openTxn} onAll={() => setTab('txns')} onGo={setTab} onRefresh={refreshAll} />,
@@ -459,7 +547,7 @@ export default function App() {
     accounts: <MeraAccounts {...mcommon} balances={mera.balances} worth={mera.worth} />,
     analytics: <MeraAnalytics {...mcommon} period={aPeriod} setPeriod={setAPeriod} onPick={() => pickRange(aPeriod, setAPeriod)} reportRange={mera.reportRange} reportFor={mera.reportFor}
       budget={mera.budget} catBudgets={mera.catBudgets} onBudget={() => setSheet({ kind: 'budget' })} minDate={mera.minDate} onPdf={(p) => setSheet({ kind: 'pdf', period: p })} />,
-    people: <MeraPeople {...mcommon} people={mera.people} shared={data} me={me} onOpenContact={(c) => setSheet({ kind: 'contact', row: c })} onNewContact={() => setSheet({ kind: 'contact-edit' })} onOpenShared={goShared} />,
+    people: <MeraPeople {...mcommon} people={mera.people} dostKhate={khataList} me={me} onOpenContact={(c) => setSheet({ kind: 'contact', row: c })} onNewContact={() => setSheet({ kind: 'contact-edit' })} onOpenShared={goShared} />,
   };
 
   const s = sheet;
@@ -480,7 +568,7 @@ export default function App() {
   if (s?.kind === 'payment') { sheetTitle = 'Paise bheje'; sheetBody = <PaymentForm {...formProps} {...aiProps} balance={balance} prefillClear={s.clear} onSave={saveOrBatch} />; }
   if (s?.kind === 'ai') {
     sheetTitle = 'Bol kar likho';
-    sheetBody = <VoiceEntry otherName={names[otherId]} online={sync.online}
+    sheetBody = <VoiceEntry otherName={names[otherId]} khataId={activeK} online={sync.online}
       onResult={(r) => {
         if (r.items.length > 1) {
           setBatch({ transcript: r.transcript, items: r.items.map((it, i) => ({ ...it, id: i + '-' + Date.now() })) });
@@ -637,12 +725,43 @@ export default function App() {
             <span className={'entry-icon m-' + c}><I size={20} /></span><strong>{l}</strong><small>{d}</small>
           </motion.button>
         ))}
-        {member && <button className="mchooser-link" onClick={() => { setMode('dosti'); setSheet({ kind: 'chooser' }); }}><Users size={16} /> {otherName} ke saath wala kharcha? Dosti khata mein likho</button>}
+        {active
+          ? <button className="mchooser-link" onClick={() => { setMode('dosti'); setSheet({ kind: 'chooser' }); }}><Users size={16} /> {active.name} ke saath wala kharcha? Dosti khata mein likho</button>
+          : khataList.length > 0 && <button className="mchooser-link" onClick={() => { setSheet(null); setMode('dosti'); }}><Users size={16} /> Kisi dost ke saath wala kharcha? Dosti khata mein likho</button>}
       </div>
     );
   }
   if (s?.kind === 'install') { sheetTitle = 'Phone par lagao'; sheetBody = <InstallGuide prompt={installEvt} onPrompt={install} />; }
   if (s?.kind === 'pin') { sheetTitle = 'PIN badlo'; sheetBody = <PinForm busy={busy} onSave={changePin} />; }
+  if (s?.kind === 'addfriend') {
+    sheetTitle = 'Dost jodo';
+    sheetBody = <AddFriendMenu onPick={(id) => (id === 'whatsapp' ? (setSheet(null), shareLink()) : setSheet({ kind: id }))} />;
+  }
+  if (s?.kind === 'myqr') { sheetTitle = 'Mera QR'; sheetBody = <MyQr name={names[me]} onScanInstead={() => setSheet({ kind: 'scan' })} />; }
+  if (s?.kind === 'scan') { sheetTitle = 'QR scan karo'; sheetBody = <QrScan onCode={(c) => (c.startsWith('l.') ? setSheet({ kind: 'linkaccept', code: c }) : joinQr(c))} />; }
+  if (s?.kind === 'byuser') { sheetTitle = 'Username se'; sheetBody = <TextForm prefix="@" initial="" label="Dost ka username" hint="Dost apna username app ki Settings mein dekh sakta hai. Us ko request jayegi, qabool karega to khata shuru." saveText="Request bhejo" onSave={requestUser} />; }
+  if (s?.kind === 'paste') {
+    sheetTitle = 'Link ya code';
+    sheetBody = <TextForm initial="" label="Link ya code" hint="WhatsApp wala poora link yahan paste karo." saveText="Aage" onSave={async (v) => {
+      const c = codeFrom(v);
+      if (!c) throw new Error('Yeh link sahi nahi lag raha. Poora link copy karke daalo.');
+      if (c.startsWith('q.')) return joinQr(c);
+      setSheet({ kind: 'linkaccept', code: c });
+    }} />;
+  }
+  if (s?.kind === 'linkaccept') { sheetTitle = 'Khata ki dawat'; sheetBody = <LinkAccept code={s.code} onAccept={acceptLink} onDone={() => setSheet(null)} />; }
+  if (s?.kind === 'khatainfo' && active) {
+    sheetTitle = 'Khata';
+    sheetBody = (
+      <div className="form">
+        <div className="me-card" style={{ '--c': active.color }}>
+          <span className="who-av">{active.name[0]}</span>
+          <div><strong>{active.name}</strong><small>{active.other.username ? '@' + active.other.username : ''}{active.nickname ? ` · Asli naam: ${active.other.name}` : ''}</small></div>
+        </div>
+        <TextForm initial={active.nickname || ''} label="Aap ke liye naam (nickname)" hint="Sirf aap ko nazar aayega. Khali chhoro to asli naam." saveText="Naam save karo" allowEmpty onSave={saveNick} />
+      </div>
+    );
+  }
   if (s?.kind === 'glink') {
     sheetTitle = 'Google se jodo';
     sheetBody = (
@@ -745,7 +864,7 @@ export default function App() {
           <p className="hello">Assalam o Alaikum</p>
           <p className="hello-name">{names[me]}</p>
         </div>
-        {member ? <ModeSwitch mode={mode} onChange={setMode} otherName={otherName} dot={mode === 'mera' && unread > 0} /> : <span className="topbar-gap" />}
+        <ModeSwitch mode={mode} onChange={setMode} otherName="Khate" dot={mode === 'mera' && (unreadAll > 0 || (sync.requests?.incoming?.length || 0) > 0)} />
         <SyncDot online={sync.online} live={sync.live} pending={pending} syncing={sync.syncing} />
         <button className="avatar" style={{ '--c': myColor }} onClick={() => setSheet({ kind: 'settings' })} aria-label="Mera account">{names[me][0]}</button>
       </header>
@@ -767,14 +886,26 @@ export default function App() {
             <button className="icon-btn" aria-label="Baad mein" onClick={() => { LS.set(BK, { ...backupCfg(), last: Date.now() - (backupCfg().every - 1) * 864e5 }); setBackupDue(false); }}>×</button>
           </motion.div>
         )}
+        {mode === 'dosti' && active && (
+          <div className="k-bar">
+            <button className="k-back" onClick={() => setActiveK(null)}><ChevronLeft size={20} /> Khate</button>
+            <button className="k-who" onClick={() => setSheet({ kind: 'khatainfo' })} aria-label="Khate ki maloomat">
+              <span className="who-av sm" style={{ '--c': active.color }}>{active.name[0]}</span>
+              <span><b>{active.name}</b><small>{active.other.username ? '@' + active.other.username : 'Dosti khata'}</small></span>
+            </button>
+          </div>
+        )}
         <AnimatePresence mode="wait">
-          <motion.div key={mode + tab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }}>
-            {screens[tab] || screens.home}
+          <motion.div key={mode + tab + (mode === 'dosti' ? activeK || 'list' : '')} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }}>
+            {mode === 'dosti' && !active
+              ? <KhataList list={khataList} me={me} requests={sync.requests} busy={busy} onOpen={setActiveK} onAdd={() => setSheet({ kind: 'addfriend' })}
+                onAccept={(id) => reqAct(id, 'accept')} onReject={(id) => reqAct(id, 'reject')} onCancel={(id) => reqAct(id, 'cancel')} />
+              : (screens[tab] || screens.home)}
           </motion.div>
         </AnimatePresence>
       </main>
 
-      <nav className="tabbar" aria-label="Main">
+      {!(mode === 'dosti' && !active) && <nav className="tabbar" aria-label="Main">
         {tabs.map((t) => t.id === 'plus' ? (
           <motion.button key="plus" className="fab" whileTap={{ scale: 0.9, rotate: 90 }} onClick={() => { haptic(); setSheet({ kind: mode === 'mera' ? (mera.mine.accounts.some((a) => !a.archived) ? 'mchooser' : 'account-edit') : 'chooser' }); }} aria-label="Nayi entry">
             <Plus size={26} strokeWidth={2.4} />
@@ -786,7 +917,7 @@ export default function App() {
             <span>{t.label}</span>
           </button>
         ))}
-      </nav>
+      </nav>}
 
       <Sheet open={!!s} onClose={() => (s?.batchIndex != null && batch ? setSheet({ kind: 'batch' }) : setSheet(null))} title={sheetTitle}>{sheetBody}</Sheet>
 
@@ -802,7 +933,7 @@ export default function App() {
 }
 
 // Chhota form: ek likhne ki jagah (username / naam)
-function TextForm({ initial, label, hint, prefix, onSave }) {
+function TextForm({ initial, label, hint, prefix, onSave, saveText = 'Save', allowEmpty }) {
   const [v, setV] = useState(initial);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -819,7 +950,7 @@ function TextForm({ initial, label, hint, prefix, onSave }) {
       </label>
       {err && <p className="err">{err}</p>}
       {hint && <p className="hint">{hint}</p>}
-      <button className="btn primary" disabled={busy || !v.trim() || v.trim() === initial}>Save</button>
+      <button className="btn primary" disabled={busy || (!allowEmpty && !v.trim()) || v.trim() === initial}>{saveText}</button>
     </form>
   );
 }

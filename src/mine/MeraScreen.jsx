@@ -17,7 +17,8 @@ export function TxnRow({ t, accounts, contacts, onOpen, i = 0, otherName = 'Dost
   const who = contacts.find((c) => idOf(c) === t.contactId);
   const cur = acc?.currency || t.currency || 'PKR';
   const sign = t.type === 'transfer' ? 0 : t.type === 'adjust' ? Math.sign(t.amount) : TYPES[t.type]?.sign;
-  const khataTitle = { expense: `${otherName} ke saath kharcha`, payment: t.type === 'khata_out' ? `${otherName} ko bheje` : `${otherName} se mile`, loan: t.type === 'khata_out' ? `${otherName} ko qarz` : `${otherName} se qarz` }[t.khataType];
+  const fr = t.friend || otherName;
+  const khataTitle = { expense: `${fr} ke saath kharcha`, payment: t.type === 'khata_out' ? `${fr} ko bheje` : `${fr} se mile`, loan: t.type === 'khata_out' ? `${fr} ko qarz` : `${fr} se qarz` }[t.khataType];
   const srcName = t.source && t.source !== 'payout' ? t.source.charAt(0).toUpperCase() + t.source.slice(1) : t.payoutId ? 'Payout' : '';
   const fm = t.forMonth ? `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][Number(t.forMonth.slice(5)) - 1]} ka payout` : '';
   const title = t.note || (t.synthetic ? khataTitle : t.type === 'expense' || t.type === 'income' ? m.label : `${TYPES[t.type].label}${who ? `: ${who.name}` : ''}`);
@@ -169,7 +170,7 @@ function BudgetHome({ report, budget, catBudgets, otherName, onGo, onBudget }) {
       {hasCat && <CatBudgetList catBudgets={catBudgets} byCat={report.byCat} max={3} />}
       {!budget && !hasCat && <button className="bt-cta" onClick={onBudget}><Target size={18} /><span><b>Mahine ka budget rakho</b><small>Kul had aur har category (khana, safar, family...) ki alag had</small></span><ChevronRight size={16} /></button>}
       {report.lent > 0 && <p className="mm-note">Is mahine {money(report.lent)} qarz diya: yeh kharcha nahi, budget mein nahi gina (wapas aana hai).</p>}
-      {report.khata > 0 && <p className="mm-note">Kharche mein {otherName} wale khate ka aap ka hissa {money(report.khata)} bhi shamil hai</p>}
+      {report.khata > 0 && <p className="mm-note">Kharche mein {otherName ? `${otherName} wale khate` : 'dosti khaton'} ka aap ka hissa {money(report.khata)} bhi shamil hai</p>}
     </section>
   );
 }
@@ -521,24 +522,25 @@ export function MeraTxns({ mine, allTx, rates, period, setPeriod, onPick, onOpen
 
 /* ---------------- Khate (log) ---------------- */
 const withPKR = (v, cur, rates) => { const p = cur !== 'PKR' ? toPKR(v, cur, rates) : null; return money(v, cur) + (p != null ? ` (≈ ${money(p)})` : ''); };
-export function MeraPeople({ mine, people, shared, otherName, me, rates = {}, onOpenContact, onNewContact, onOpenShared }) {
+export function MeraPeople({ mine, people, dostKhate = [], me, rates = {}, onOpenContact, onNewContact, onOpenShared }) {
   const contacts = mine.contacts.filter((c) => !c.archived);
-  const b = shared?.balance || { amount: 0 };
-  const sharedLine = !b.amount ? 'Hisaab barabar' : b.from === me ? `Aap ne ${money(b.amount)} dene hain` : `${otherName} ne aap ko ${money(b.amount)} dene hain`;
+  const lineOf = (k) => { const b = k.balance || { amount: 0 }; return !b.amount ? 'Hisaab barabar' : b.from === me ? `Aap ne ${money(b.amount)} dene hain` : `${k.name} ne aap ko ${money(b.amount)} dene hain`; };
   return (
     <div className="screen">
       <header className="page-head row">
         <div><h1>Khate</h1><p className="muted">Kis ne kis ko kitna dena hai</p></div>
         <button className="btn ghost small-g" onClick={onNewContact}><Plus size={16} /> Banda</button>
       </header>
-      <motion.button className="dosti-card" whileTap={{ scale: 0.98 }} onClick={onOpenShared}>
-        <span className="who-av" style={{ '--c': '#D4931A' }}>{otherName[0]}</span>
-        <span className="entry-main">
-          <span className="entry-title">{otherName} <span className="pill mute">Dosti khata</span></span>
-          <span className={'entry-sub ' + (!b.amount ? '' : b.from === me ? 'neg' : 'pos')}>{sharedLine}</span>
-        </span>
-        <ChevronRight size={18} className="muted-i" />
-      </motion.button>
+      {dostKhate.map((k) => (
+        <motion.button key={k.id} className="dosti-card" whileTap={{ scale: 0.98 }} onClick={() => onOpenShared(k.id)}>
+          <span className="who-av" style={{ '--c': k.color }}>{k.name[0]}</span>
+          <span className="entry-main">
+            <span className="entry-title">{k.name} <span className="pill mute">Dosti khata</span></span>
+            <span className={'entry-sub ' + (!k.balance?.amount ? '' : k.balance.from === me ? 'neg' : 'pos')}>{lineOf(k)}</span>
+          </span>
+          <ChevronRight size={18} className="muted-i" />
+        </motion.button>
+      ))}
       {contacts.length === 0 ? (
         <div className="empty"><p>Kisi aur ko qarz diya ya liya? Banda jodo, phir har len-den tareekh ke saath yahan.</p><button className="btn primary" onClick={onNewContact}><Plus size={18} /> Banda jodo</button></div>
       ) : (

@@ -14,7 +14,7 @@ const toBase64 = (blob) => new Promise((res, rej) => {
   r.readAsDataURL(blob);
 });
 
-export default function VoiceEntry({ otherName, online, onResult }) {
+export default function VoiceEntry({ otherName, online, onResult, khataId }) {
   const [state, setState] = useState('idle'); // idle | rec | think | error
   const [err, setErr] = useState('');
   const [text, setText] = useState('');
@@ -37,7 +37,7 @@ export default function VoiceEntry({ otherName, online, onResult }) {
   const send = async (body) => {
     setState('think'); setErr('');
     try {
-      const r = await api('/ai/parse', { method: 'POST', body: { ...body, today: today() } });
+      const r = await api('/ai/parse', { method: 'POST', body: { ...body, khataId, today: today() } });
       if (!r.items?.length) { setState('error'); setErr(r.question || 'Ye kharcha, payment ya qarz samajh nahi aaya. Dobara bolo ya haath se likho.'); return; }
       for (const it of r.items) if (!it.form.time) it.form.time = nowTime();
       onResult(r);

@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 
-const ENTRY_FIELDS = ['clientId', 'parts', 'type', 'amount', 'note', 'category', 'date', 'time', 'paidBy', 'shares', 'split', 'from', 'to', 'createdBy', 'updatedBy', 'fileId', 'fileUrl', 'fileKey', 'confirmedAt', 'confirmedBy'];
+const ENTRY_FIELDS = ['khataId', 'clientId', 'parts', 'type', 'amount', 'note', 'category', 'date', 'time', 'paidBy', 'shares', 'split', 'from', 'to', 'createdBy', 'updatedBy', 'fileId', 'fileUrl', 'fileKey', 'confirmedAt', 'confirmedBy'];
 
 function mongoStore(uri) {
   const Entry = mongoose.models.Entry || mongoose.model('Entry', new mongoose.Schema(
@@ -24,6 +24,7 @@ function mongoStore(uri) {
       createdBy: String,
       updatedBy: String,
       clientId: { type: String, index: { unique: true, sparse: true } },
+      khataId: { type: String, index: true }, // na ho to purana (Aizaz-Abdullah) khata
       fileId: String,
       fileUrl: String,
       fileKey: String,
@@ -55,7 +56,7 @@ function mongoStore(uri) {
     { timestamps: true }
   ));
   const Activity = mongoose.models.Activity || mongoose.model('Activity', new mongoose.Schema(
-    { action: String, key: String, by: String, at: { type: Date, index: true }, before: Object, after: Object, changes: Array },
+    { action: String, key: String, by: String, khataId: String, at: { type: Date, index: true }, before: Object, after: Object, changes: Array },
     { minimize: false }
   ));
   // Mera Hisaab: har bande ka apna (owner)
@@ -64,6 +65,15 @@ function mongoStore(uri) {
     { strict: false, timestamps: true, minimize: false }
   ));
   const Account = flex('Account'), Ptx = flex('Ptx'), Contact = flex('Contact'), Pref = flex('Pref'), Link = flex('Link');
+  // Khate: do dost (members). pair = dono ids (sorted) taake ek jodi ka ek hi khata ho
+  const Khata = mongoose.models.Khata || mongoose.model('Khata', new mongoose.Schema(
+    { _id: String, members: [String], pair: { type: String, index: { unique: true } }, createdBy: String, nicknames: { type: Object, default: {} } },
+    { timestamps: true, minimize: false }
+  ));
+  const Invite = mongoose.models.Invite || mongoose.model('Invite', new mongoose.Schema(
+    { from: { type: String, index: true }, to: { type: String, index: true }, status: String },
+    { timestamps: true }
+  ));
   const Meta = mongoose.models.Meta || mongoose.model('Meta', new mongoose.Schema({ _id: String, value: mongoose.Schema.Types.Mixed }));
 
   const repo = (M, fields) => ({
@@ -85,6 +95,7 @@ function mongoStore(uri) {
     meta: repo(Meta),
     activity: { ...repo(Activity), recent: async (n) => Activity.find().sort({ at: -1 }).limit(n).lean() },
     accounts: repo(Account), ptx: repo(Ptx), contacts: repo(Contact), prefs: repo(Pref), links: repo(Link),
+    khatas: repo(Khata), invites: repo(Invite),
   };
 }
 
@@ -144,6 +155,8 @@ export function createStore() {
     contacts: fileRepo(path.join(dir, 'contacts.json'), null),
     prefs: fileRepo(path.join(dir, 'prefs.json'), null),
     links: fileRepo(path.join(dir, 'links.json'), null),
+    khatas: fileRepo(path.join(dir, 'khatas.json'), null, true),
+    invites: fileRepo(path.join(dir, 'invites.json'), null),
     activity: (() => {
       const r = fileRepo(path.join(dir, 'activity.json'), null);
       return { ...r, recent: async (n) => (await r.all()).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, n) };

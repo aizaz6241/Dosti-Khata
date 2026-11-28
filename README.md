@@ -15,6 +15,7 @@ Aizaz aur Abdullah ka saanjha hisaab. React + Vite (PWA) frontend, Express + Mon
 - App lock PIN sirf phone par hota hai (server par nahi)
 - Har dost ka alag khata (khatas collection). Dost jodo: QR scan (5 min ka code), @username request, ya WhatsApp link (7 din)
 - Purana Aizaz-Abdullah khata = `k_legacy`; jin entries par khataId nahi woh isi ka hissa
+- Group khata (type group): admin, 50 log tak, doston ko dawat, link/QR (admin manzoori), sirf-naam wale (ghost) jinhein link bhej kar asli banda jagah le leta hai. Hisaab jodi-wise (jis ka karz usi ko), koi seedha hisaab nahi. Group tab hi chhoro / nikalo jab hisaab barabar ho
 - Nickname sirf apne liye. AI aur Bazario payout abhi sirf Aizaz-Abdullah
 - Local test: `GOOGLE_FAKE=1` (sirf bina MONGODB_URI)
 

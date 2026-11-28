@@ -524,7 +524,8 @@ export function MeraTxns({ mine, allTx, rates, period, setPeriod, onPick, onOpen
 const withPKR = (v, cur, rates) => { const p = cur !== 'PKR' ? toPKR(v, cur, rates) : null; return money(v, cur) + (p != null ? ` (≈ ${money(p)})` : ''); };
 export function MeraPeople({ mine, people, dostKhate = [], me, rates = {}, onOpenContact, onNewContact, onOpenShared }) {
   const contacts = mine.contacts.filter((c) => !c.archived);
-  const lineOf = (k) => { const b = k.balance || { amount: 0 }; return !b.amount ? 'Hisaab barabar' : b.from === me ? `Aap ne ${money(b.amount)} dene hain` : `${k.name} ne aap ko ${money(b.amount)} dene hain`; };
+  const netOf = (k) => Math.round(((k.lene || 0) - (k.dene || 0)) * 100) / 100;
+  const lineOf = (k) => { const n = netOf(k); if (!n) return 'Hisaab barabar'; if (k.type === 'group') return n > 0 ? `Group mein ${money(n)} lene hain` : `Group mein ${money(-n)} dene hain`; return n < 0 ? `Aap ne ${money(-n)} dene hain` : `${k.name} ne aap ko ${money(n)} dene hain`; };
   return (
     <div className="screen">
       <header className="page-head row">
@@ -535,8 +536,8 @@ export function MeraPeople({ mine, people, dostKhate = [], me, rates = {}, onOpe
         <motion.button key={k.id} className="dosti-card" whileTap={{ scale: 0.98 }} onClick={() => onOpenShared(k.id)}>
           <span className="who-av" style={{ '--c': k.color }}>{k.name[0]}</span>
           <span className="entry-main">
-            <span className="entry-title">{k.name} <span className="pill mute">Dosti khata</span></span>
-            <span className={'entry-sub ' + (!k.balance?.amount ? '' : k.balance.from === me ? 'neg' : 'pos')}>{lineOf(k)}</span>
+            <span className="entry-title">{k.name} <span className="pill mute">{k.type === 'group' ? 'Group' : 'Dosti khata'}</span></span>
+            <span className={'entry-sub ' + (!netOf(k) ? '' : netOf(k) < 0 ? 'neg' : 'pos')}>{lineOf(k)}</span>
           </span>
           <ChevronRight size={18} className="muted-i" />
         </motion.button>

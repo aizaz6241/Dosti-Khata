@@ -24,6 +24,7 @@ import { Home, Khata, Mahina, InstallGuide } from './screens';
 import Welcome from './components/Welcome';
 import KhataList, { colorOf } from './components/KhataList';
 import { AddFriendMenu, MyQr, QrScan, LinkAccept, codeFrom } from './components/AddFriend';
+import { GroupView, GroupExpenseForm, GroupPaymentForm, GroupEntryDetail, NewGroupForm, GroupInfo, GroupJoin, groupNumbers } from './components/Group';
 import { GoogleButton } from './google';
 import { AppLockScreen, AppLockForm, hasAppLock, clearAppLock } from './applock';
 import ActivityView, { relevant } from './components/Activity';
@@ -110,11 +111,21 @@ export default function App() {
       const seen = seenK[k.id] ?? seenAct;
       const unread = (sync.activity || []).filter((a) => (a.khataId || 'k_legacy') === k.id && a.by !== me && new Date(a.at).getTime() > seen).length;
       const last = rows.reduce((m, r) => { const t = String(r.createdAt || r.date || ''); return t > m ? t : m; }, String(k.createdAt || ''));
-      return { ...k, name: k.nickname || k.other.name, color: colorOf(k.other.id), balance: computeLedger(rows, k.members).balance, unread, last };
+      if (k.type === 'group') {
+        const g = groupNumbers(k, rows, me);
+        return { ...k, color: colorOf(k.id), lene: g.lene, dene: g.dene, unread, last };
+      }
+      const balance = computeLedger(rows, k.members).balance;
+      const amt = balance.amount > 0 ? balance.amount : 0;
+      return { ...k, name: k.nickname || k.other.name, color: colorOf(k.other.id), balance, lene: balance.to === me ? amt : 0, dene: balance.from === me ? amt : 0, unread, last };
     });
     return list.sort((a, b) => (b.last > a.last ? 1 : b.last < a.last ? -1 : 0));
   }, [khataMeta, allRows, sync.activity, seenK, me]);
-  const active = khataList.find((k) => k.id === activeK) || null;
+  const activeAny = khataList.find((k) => k.id === activeK) || null;
+  const group = activeAny?.type === 'group' ? activeAny : null; // group khula hai
+  const active = group ? null : activeAny; // do logon wala khata
+  const groupRows = useMemo(() => (group && allRows ? allRows.filter((r) => r.khataId === group.id) : []), [group, allRows]);
+  const friends = useMemo(() => khataList.filter((k) => k.type !== 'group').map((k) => ({ id: k.other.id, name: k.name })), [khataList]);
   const otherId = active?.other.id || null;
   const ids = useMemo(() => (active ? active.members : [me, '_koi']), [active, me]);
   const names = useMemo(() => {
@@ -180,7 +191,7 @@ export default function App() {
       for (const [cur, v] of Object.entries(p.balance)) net += toPKR(v, cur, rates) ?? 0;
       if (net > 0) owedToMe += net; else iOwe += -net;
     }
-    for (const k of khataList) { const b = k.balance; if (b.amount > 0) { if (b.from === me) iOwe += b.amount; else owedToMe += b.amount; } }
+    for (const k of khataList) { owedToMe += k.lene; iOwe += k.dene; }
     const linkOf = Object.fromEntries(mine.links.map((l) => [String(l.entryId), l.accountId]));
     const reportFor = (m) => monthReport(mine.ptx, mine.accounts, m, rates, spend);
     const reportRange = (p) => {
@@ -397,11 +408,11 @@ export default function App() {
     } finally { setBusy(false); }
   };
 
-  const unread = active ? active.unread : 0;
+  const unread = activeAny ? activeAny.unread : 0;
   const unreadAll = khataList.reduce((n, k) => n + k.unread, 0);
   useEffect(() => { // Badlav dekh liye (sirf is khate ke)
-    if (mode === 'dosti' && active && tab === 'activity' && unread) { const t = { ...LS.get('khata.seenK', {}), [active.id]: Date.now() }; setSeenK(t); LS.set('khata.seenK', t); }
-  }, [mode, tab, unread, active]);
+    if (mode === 'dosti' && activeAny && (tab === 'activity' || group) && unread) { const t = { ...LS.get('khata.seenK', {}), [activeAny.id]: Date.now() }; setSeenK(t); LS.set('khata.seenK', t); }
+  }, [mode, tab, unread, activeAny, group]);
 
   // Link / QR / notification se app khuli: ?khata= ?k= ?q= ?requests=
   useEffect(() => {
@@ -416,7 +427,7 @@ export default function App() {
     const q = new URLSearchParams(dl);
     setModeRaw('dosti'); LS.set('khata.mode', 'dosti');
     if (q.get('khata')) setActiveK(q.get('khata'));
-    else if (q.get('k')) setSheet({ kind: 'linkaccept', code: q.get('k') });
+    else if (q.get('k')) openCode(q.get('k'));
     else if (q.get('q')) joinQr(q.get('q'));
     else setActiveK(null);
   }, [token, me, sync.khatas]);
@@ -455,6 +466,36 @@ export default function App() {
       else { await sync.pull(); say(act === 'reject' ? 'Request hata di' : 'Request wapas le li'); }
     } catch (e) { say(e.message); }
     setBusy(false);
+  };
+  // Koi bhi code (QR / link): kaun sa hai, us hisaab se
+  function openCode(c) {
+    if (c.startsWith('q.')) return joinQr(c);
+    if (c.startsWith('l.')) return setSheet({ kind: 'linkaccept', code: c });
+    setSheet({ kind: 'groupjoin', code: c, info: null });
+    api('/groups/join/info', { method: 'POST', body: { code: c } }).then((info) => setSheet({ kind: 'groupjoin', code: c, info })).catch((e) => { setSheet(null); say(e.message); });
+  }
+  const joinGroup = async (code) => {
+    const r = await api('/groups/join', { method: 'POST', body: { code } });
+    if (r.member) { setSheet(null); await openKhata(r.khata.id); say(`${r.khata.name} group mein aa gaye`); }
+    else { setSheet(null); say('Darkhwast bhej di. Admin manzoor karega to group khul jayega.'); }
+  };
+  const createGroup = async (name, invite) => {
+    const r = await api('/groups', { method: 'POST', body: { name, invite } });
+    setSheet(null); await openKhata(r.khata.id);
+    say(r.invited ? `Group ban gaya. ${r.invited} doston ko dawat gayi` : 'Group ban gaya. Ab log bulao');
+  };
+  const gcall = async (path, body, msg) => { const r = await api(path, { method: 'POST', body: body || {} }); await sync.pull(); if (msg) say(msg); return r; };
+  const shareText = async (text) => {
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+    window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+  };
+  const shareGroupLink = async (ghost) => {
+    try {
+      const r = await api(`/groups/${group.id}/link`, { method: 'POST', body: ghost ? { ghost: ghost.id } : {} });
+      await shareText(ghost
+        ? `Assalam o Alaikum ${ghost.name}! "${group.name}" ka hisaab Dosti Khata par hai. Yeh link kholo, aap ka hissa aap ke naam ho jayega:\n${r.url}`
+        : `"${group.name}" group ka hisaab Dosti Khata par. Yeh link khol kar shamil ho jao:\n${r.url}`);
+    } catch (e) { say(e.message); }
   };
   const saveNick = async (nickname) => {
     await api(`/khatas/${active.id}/nickname`, { method: 'PUT', body: { nickname } });
@@ -733,20 +774,38 @@ export default function App() {
   }
   if (s?.kind === 'install') { sheetTitle = 'Phone par lagao'; sheetBody = <InstallGuide prompt={installEvt} onPrompt={install} />; }
   if (s?.kind === 'pin') { sheetTitle = 'PIN badlo'; sheetBody = <PinForm busy={busy} onSave={changePin} />; }
+  if (s?.kind === 'newgroup') { sheetTitle = 'Naya group'; sheetBody = <NewGroupForm friends={friends} onCreate={createGroup} />; }
+  if (group && s?.kind === 'gexpense') { sheetTitle = s.entry ? 'Kharcha badlo' : 'Group ka kharcha'; sheetBody = <GroupExpenseForm k={group} me={me} busy={busy} initial={s.entry} onSave={(b) => save(b, s.entry)} onDelete={s.entry ? () => remove(s.entry) : undefined} />; }
+  if (group && s?.kind === 'gpayment') { sheetTitle = s.entry ? 'Payment badlo' : 'Paise diye'; sheetBody = <GroupPaymentForm k={group} me={me} busy={busy} initial={s.entry} prefill={s.prefill} onSave={(b) => save(b, s.entry)} onDelete={s.entry ? () => remove(s.entry) : undefined} />; }
+  if (group && s?.kind === 'gdetail') { sheetTitle = s.entry.type === 'expense' ? 'Kharcha' : 'Payment'; sheetBody = <GroupEntryDetail e={s.entry} k={group} me={me} onConfirm={confirm} onEdit={(e) => setSheet({ kind: e.type === 'expense' ? 'gexpense' : 'gpayment', entry: e })} />; }
+  if (group && s?.kind === 'groupinfo') {
+    sheetTitle = 'Group';
+    sheetBody = <GroupInfo k={group} me={me} friends={friends}
+      onRename={(name) => api(`/groups/${group.id}`, { method: 'PUT', body: { name } }).then(() => sync.pull())}
+      onInvite={(ids) => gcall(`/groups/${group.id}/invite`, { invite: ids }, 'Dawat bhej di')}
+      onGhost={(name) => gcall(`/groups/${group.id}/ghost`, { name }, `${name} jud gaya`)}
+      onApprove={(uid, ghost) => gcall(`/groups/${group.id}/pending/${uid}/approve`, { ghost }, 'Shamil kar liya')}
+      onReject={(uid) => gcall(`/groups/${group.id}/pending/${uid}/reject`, {}, 'Darkhwast hata di')}
+      onRemove={(p) => gcall(`/groups/${group.id}/remove/${p.id}`, {}, `${p.name} ko nikal diya`)}
+      onLeave={async () => { await api(`/groups/${group.id}/leave`, { method: 'POST' }); setSheet(null); setActiveK(null); await sync.pull(); say('Group chhor diya'); }}
+      onShareLink={() => shareGroupLink()} onClaimLink={(g) => shareGroupLink(g)}
+      onShowQr={() => setSheet({ kind: 'groupqr' })} />;
+  }
+  if (group && s?.kind === 'groupqr') { sheetTitle = group.name; sheetBody = <GroupQr id={group.id} name={group.name} />; }
+  if (s?.kind === 'groupjoin') { sheetTitle = 'Group ki dawat'; sheetBody = s.info ? <GroupJoin info={s.info} onJoin={() => joinGroup(s.code)} onOpen={(id) => { setSheet(null); openKhata(id); }} onDone={() => setSheet(null)} /> : <div className="qr-box"><span className="spinner" /></div>; }
   if (s?.kind === 'addfriend') {
     sheetTitle = 'Dost jodo';
     sheetBody = <AddFriendMenu onPick={(id) => (id === 'whatsapp' ? (setSheet(null), shareLink()) : setSheet({ kind: id }))} />;
   }
   if (s?.kind === 'myqr') { sheetTitle = 'Mera QR'; sheetBody = <MyQr name={names[me]} onScanInstead={() => setSheet({ kind: 'scan' })} />; }
-  if (s?.kind === 'scan') { sheetTitle = 'QR scan karo'; sheetBody = <QrScan onCode={(c) => (c.startsWith('l.') ? setSheet({ kind: 'linkaccept', code: c }) : joinQr(c))} />; }
+  if (s?.kind === 'scan') { sheetTitle = 'QR scan karo'; sheetBody = <QrScan onCode={openCode} />; }
   if (s?.kind === 'byuser') { sheetTitle = 'Username se'; sheetBody = <TextForm prefix="@" initial="" label="Dost ka username" hint="Dost apna username app ki Settings mein dekh sakta hai. Us ko request jayegi, qabool karega to khata shuru." saveText="Request bhejo" onSave={requestUser} />; }
   if (s?.kind === 'paste') {
     sheetTitle = 'Link ya code';
     sheetBody = <TextForm initial="" label="Link ya code" hint="WhatsApp wala poora link yahan paste karo." saveText="Aage" onSave={async (v) => {
       const c = codeFrom(v);
       if (!c) throw new Error('Yeh link sahi nahi lag raha. Poora link copy karke daalo.');
-      if (c.startsWith('q.')) return joinQr(c);
-      setSheet({ kind: 'linkaccept', code: c });
+      openCode(c);
     }} />;
   }
   if (s?.kind === 'linkaccept') { sheetTitle = 'Khata ki dawat'; sheetBody = <LinkAccept code={s.code} onAccept={acceptLink} onDone={() => setSheet(null)} />; }
@@ -886,6 +945,15 @@ export default function App() {
             <button className="icon-btn" aria-label="Baad mein" onClick={() => { LS.set(BK, { ...backupCfg(), last: Date.now() - (backupCfg().every - 1) * 864e5 }); setBackupDue(false); }}>×</button>
           </motion.div>
         )}
+        {mode === 'dosti' && group && (
+          <div className="k-bar">
+            <button className="k-back" onClick={() => setActiveK(null)}><ChevronLeft size={20} /> Khate</button>
+            <button className="k-who" onClick={() => setSheet({ kind: 'groupinfo' })} aria-label="Group ki maloomat">
+              <span className="who-av sm grp" style={{ '--c': group.color }}><Users size={17} />{group.pending?.length > 0 && <i className="kl-dot" />}</span>
+              <span><b>{group.name}</b><small>{group.members.length} log{group.pending?.length ? ` · ${group.pending.length} darkhwast` : ''} · log dekho</small></span>
+            </button>
+          </div>
+        )}
         {mode === 'dosti' && active && (
           <div className="k-bar">
             <button className="k-back" onClick={() => setActiveK(null)}><ChevronLeft size={20} /> Khate</button>
@@ -896,8 +964,11 @@ export default function App() {
           </div>
         )}
         <AnimatePresence mode="wait">
-          <motion.div key={mode + tab + (mode === 'dosti' ? activeK || 'list' : '')} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }}>
-            {mode === 'dosti' && !active
+          <motion.div key={mode + tab + (mode === 'dosti' ? (activeAny ? activeAny.id : 'list') : '')} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }}>
+            {mode === 'dosti' && group
+              ? <GroupView k={group} rows={groupRows} me={me} onExpense={() => setSheet({ kind: 'gexpense' })} onPayment={(prefill) => setSheet({ kind: 'gpayment', prefill })}
+                onOpen={(e) => setSheet({ kind: 'gdetail', entry: e })} onConfirm={confirm} />
+              : mode === 'dosti' && !active
               ? <KhataList list={khataList} me={me} requests={sync.requests} busy={busy} onOpen={setActiveK} onAdd={() => setSheet({ kind: 'addfriend' })}
                 onAccept={(id) => reqAct(id, 'accept')} onReject={(id) => reqAct(id, 'reject')} onCancel={(id) => reqAct(id, 'cancel')} />
               : (screens[tab] || screens.home)}
@@ -952,5 +1023,27 @@ function TextForm({ initial, label, hint, prefix, onSave, saveText = 'Save', all
       {hint && <p className="hint">{hint}</p>}
       <button className="btn primary" disabled={busy || (!allowEmpty && !v.trim()) || v.trim() === initial}>{saveText}</button>
     </form>
+  );
+}
+
+// Group ka QR (link wala, 7 din)
+function GroupQr({ id, name }) {
+  const [img, setImg] = useState('');
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await api(`/groups/${id}/link`, { method: 'POST' });
+        const QR = (await import('qrcode')).default;
+        setImg(await QR.toDataURL(r.url, { margin: 1, width: 560, color: { dark: '#0F3D33', light: '#FFFFFF' } }));
+      } catch (e) { setErr(e.message); }
+    })();
+  }, [id]);
+  return (
+    <div className="qr-box">
+      <div className="qr-card">{img ? <img src={img} alt="Group QR" /> : <span className="spinner" />}</div>
+      <strong className="qr-name">{name}</strong>
+      {err ? <p className="err">{err}</p> : <p className="hint">Saamne wala apni app mein <b>+ → QR scan karo</b> se scan kare. Admin manzoor karega to shamil ho jayega.</p>}
+    </div>
   );
 }

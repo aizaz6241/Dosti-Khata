@@ -17,6 +17,11 @@ const round = (n) => Math.round(Number(n) * 100) / 100;
 export function normalize(body, ids) {
   const other = (p) => (p === ids[0] ? ids[1] : ids[0]);
   const base = { type: body.type, amount: round(body.amount), note: body.note || '', date: body.date, time: body.time };
+  if (body.groupMode) { // group: hisse aur kis ko diye form khud bhejta hai
+    return body.type === 'expense'
+      ? { ...base, category: body.category, paidBy: body.paidBy, split: body.split, shares: body.shares || {} }
+      : { ...base, category: 'payment', from: body.from, to: body.to };
+  }
   if (body.type !== 'expense') return { ...base, category: body.type, from: body.from, to: other(body.from) };
   const debtor = other(body.paidBy);
   const amt = base.amount;
@@ -38,6 +43,7 @@ export function applyQueue(rows, queue, me, idsFor) {
     const shot = body.screenshot ? { fileUrl: body.screenshot } : body.removeScreenshot ? { fileUrl: null, fileId: null } : {};
     const khataId = (i >= 0 ? out[i].khataId : null) || body.khataId || 'k_legacy';
     const data = { ...normalize(body, idsFor(khataId)), ...shot, khataId, pending: true };
+    if (op.kind === 'create' && data.type !== 'expense' && data.to === me) Object.assign(data, { confirmedAt: new Date(op.at).toISOString(), confirmedBy: me }); // khud liye: tasdeeq nahi chahiye
     if (op.kind === 'create' && i < 0) out.push({ ...data, _id: op.key, clientId: op.key, createdBy: me, createdAt: new Date(op.at).toISOString() });
     else if (i >= 0) {
       const prev = out[i];

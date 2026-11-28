@@ -145,3 +145,34 @@ export function dueBefore(ledger, monthKey) {
   }
   return { from, to, amount };
 }
+
+// Group khata: har do logon ka alag hisaab (jis ka karz hai usi ko dena). Koi "seedha hisaab" nahi.
+// Kharcha: jis ne diya woh har us bande ka lene wala jis ka hissa hai. Payment: from -> to.
+export function groupLedger(entries, members) {
+  const pairs = new Map(); // "a|b" -> rows (do logon wali shakal)
+  const add = (a, b, row) => { const k = [a, b].sort().join('|'); if (!pairs.has(k)) pairs.set(k, []); pairs.get(k).push(row); };
+  for (const e of entries) {
+    if (e.type === 'expense') {
+      for (const [d, v] of Object.entries(e.shares || {})) {
+        const share = round(Number(v) || 0);
+        if (d === e.paidBy || !(share > 0)) continue;
+        add(e.paidBy, d, { ...e, _id: `${e._id}:${d}`, shares: { [d]: share, [e.paidBy]: 0 } });
+      }
+    } else if (e.from && e.to && e.from !== e.to) add(e.from, e.to, e);
+  }
+  const out = [];
+  for (const [k, rows] of pairs) {
+    const ids = k.split('|');
+    const b = computeLedger(rows, ids).balance;
+    if (b.amount > 0) out.push(b); // { from (dene wala), to (lene wala), amount }
+  }
+  const net = Object.fromEntries((members || []).map((m) => [m, 0]));
+  for (const b of out) { net[b.to] = round((net[b.to] || 0) + b.amount); net[b.from] = round((net[b.from] || 0) - b.amount); }
+  return { pairs: out, net };
+}
+// Mere liye: kis se kitna lena, kis ko kitna dena
+export function myGroupView(gl, me) {
+  const lene = gl.pairs.filter((b) => b.to === me).reduce((s, b) => s + b.amount, 0);
+  const dene = gl.pairs.filter((b) => b.from === me).reduce((s, b) => s + b.amount, 0);
+  return { lene: round(lene), dene: round(dene), withMe: gl.pairs.filter((b) => b.to === me || b.from === me) };
+}

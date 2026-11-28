@@ -70,7 +70,26 @@ if (process.env.DEBUG_REQ) app.use('/api/entries', (req, _res, next) => { consol
 
 /* ---------------- accounts ---------------- */
 const hashPin = (pin, salt) => crypto.scryptSync(String(pin), salt, 32).toString('hex');
-const users = new Map();
+// Users memory mein, saath mein username aur Google se seedha dhoondne ki fehrist
+// (pehle har login / request par saare users ek ek kar ke dekhe jate the)
+class UserMap extends Map {
+  constructor() { super(); this.byName = new Map(); this.bySub = new Map(); }
+  #drop(id) {
+    const o = super.get(id);
+    if (!o) return;
+    if (o.username && this.byName.get(o.username) === id) this.byName.delete(o.username);
+    if (o.googleSub && this.bySub.get(o.googleSub) === id) this.bySub.delete(o.googleSub);
+  }
+  set(id, u) {
+    this.#drop(id);
+    super.set(id, u);
+    if (u?.username) this.byName.set(u.username, id);
+    if (u?.googleSub) this.bySub.set(u.googleSub, id);
+    return this;
+  }
+  delete(id) { this.#drop(id); return super.delete(id); }
+}
+const users = new UserMap();
 
 async function loadUsers() {
   for (const p of PEOPLE) {
@@ -92,8 +111,9 @@ const isMember = (id) => IDS.includes(id); // Aizaz-Abdullah wala dosti khata (a
 const RESERVED = new Set(['admin', 'root', 'support', 'help', 'dosti', 'khata', 'dostikhata', 'ezox', 'api', 'system', 'official', 'bazario']);
 const normUser = (s) => String(s || '').trim().replace(/^@/, '').toLowerCase();
 const userOk = (s) => /^[a-z][a-z0-9_.]{2,19}$/.test(s) && !/[_.]{2}/.test(s) && !/[_.]$/.test(s) && !RESERVED.has(s);
-const userTaken = (s, exceptId) => [...users.values()].some((u) => u.username === s && u._id !== exceptId);
-const byGoogle = (sub) => [...users.values()].find((u) => u.googleSub === sub) || null;
+const userTaken = (s, exceptId) => { const id = users.byName.get(s); return !!id && id !== exceptId; };
+const byGoogle = (sub) => users.get(users.bySub.get(sub)) || null;
+const byUsername = (s) => users.get(users.byName.get(s)) || null;
 function freshUsername(name) {
   let base = String(name || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '').slice(0, 14);
   if (!/^[a-z]/.test(base) || base.length < 3) base = 'user';
@@ -141,10 +161,31 @@ const cleanName = (s) => String(s || '').replace(/[<>]/g, '').trim().slice(0, 40
 
 /* ---- khate: har do dost ka ek khata. Purana Aizaz-Abdullah wala = k_legacy ---- */
 const LEGACY_K = 'k_legacy';
-const khatas = new Map();
+// Khate memory mein, saath mein "kis bande ke khate" aur "is jodi ka khata" ki fehrist
+// (pehle har request par saare khate ek ek kar ke dekhe jate the: log barhne par server dheema)
+class KhataMap extends Map {
+  constructor() { super(); this.byUser = new Map(); this.byPair = new Map(); }
+  #drop(id) {
+    const o = super.get(id);
+    if (!o) return;
+    for (const m of o.members || []) this.byUser.get(m)?.delete(id);
+    if (o.pair && this.byPair.get(o.pair) === id) this.byPair.delete(o.pair);
+  }
+  set(id, k) {
+    this.#drop(id);
+    super.set(id, k);
+    for (const m of k.members || []) { if (!this.byUser.has(m)) this.byUser.set(m, new Set()); this.byUser.get(m).add(id); }
+    if (k.pair) this.byPair.set(k.pair, id);
+    return this;
+  }
+  delete(id) { this.#drop(id); return super.delete(id); }
+  of(me) { return [...(this.byUser.get(me) || [])].map((id) => super.get(id)).filter(Boolean); }
+  pairOf(a, b) { const k = super.get(this.byPair.get(pairKey(a, b))); return k && k.type !== 'group' ? k : null; }
+}
+const khatas = new KhataMap();
 const kOf = (row) => row?.khataId || LEGACY_K; // purani entries par khataId nahi
 const pairKey = (a, b) => [a, b].sort().join(':');
-const myKhatas = (me) => [...khatas.values()].filter((k) => k.members.includes(me));
+const myKhatas = (me) => khatas.of(me);
 const inKhata = (k, me) => !!k && k.members.includes(me);
 async function loadKhatas() {
   for (const k of await store.khatas.all()) khatas.set(k._id, k);
@@ -155,9 +196,17 @@ async function loadKhatas() {
 }
 async function khataBetween(a, b, by) {
   const pk = pairKey(a, b);
-  const ex = [...khatas.values()].find((k) => k.pair === pk && !isGroup(k));
+  const ex = khatas.pairOf(a, b);
   if (ex) return { k: ex, created: false };
-  const k = await store.khatas.create({ _id: 'k_' + crypto.randomBytes(9).toString('hex'), members: [a, b], pair: pk, createdBy: by, nicknames: {} });
+  let k;
+  try { k = await store.khatas.create({ _id: 'k_' + crypto.randomBytes(9).toString('hex'), members: [a, b], pair: pk, createdBy: by, nicknames: {} }); }
+  catch (e) { // dono ne ek hi waqt QR/link khola: doosri koshish wala khata pehle se ban chuka
+    if (e?.code !== 11000) throw e;
+    k = await store.khatas.find({ pair: pk });
+    if (!k) throw e;
+    khatas.set(k._id, k);
+    return { k, created: false };
+  }
   khatas.set(k._id, k);
   return { k, created: true };
 }
@@ -474,7 +523,7 @@ app.post('/api/khatas/link/info', (req, res) => {
   const c = readCode(req.body?.code, 'l');
   if (c.error) return res.status(400).json({ error: c.error });
   if (c.id === req.me) return res.status(400).json({ error: 'Yeh aap ka apna link hai. Dost ko bhejo.' });
-  const ex = [...khatas.values()].find((k) => k.pair === pairKey(req.me, c.id));
+  const ex = khatas.pairOf(req.me, c.id);
   res.json({ from: publicUser(c.id), existing: ex ? ex._id : null });
 });
 app.post('/api/khatas/link/accept', async (req, res, next) => { // link khol kar "haan": khata shuru
@@ -489,10 +538,10 @@ app.post('/api/khatas/request', async (req, res, next) => { // username se reque
   try {
     if (tooMany(req.me)) return res.status(429).json({ error: 'Bohat requests. Thori der baad.' });
     const name = normUser(req.body?.username);
-    const to = [...users.values()].find((u) => u.username === name);
+    const to = byUsername(name);
     if (!to) return res.status(404).json({ error: `@${name || '...'} naam ka koi account nahi mila.` });
     if (to._id === req.me) return res.status(400).json({ error: 'Yeh aap ka apna username hai.' });
-    const ex = [...khatas.values()].find((k) => k.pair === pairKey(req.me, to._id));
+    const ex = khatas.pairOf(req.me, to._id);
     if (ex) return res.json({ khata: khataView(ex, req.me), exists: true });
     // Us ne pehle hi mujhe request bheji hui hai? To seedha khata
     if ((await store.invites.all({ from: to._id, to: req.me, status: 'pending' })).some((i) => !i.group)) return res.json(await startKhata(req.me, to._id));
@@ -548,7 +597,7 @@ const nameIn = (k, id) => ghostOf(k, id)?.name || nameOf(id);
 const rowsOfK = (k) => store.entries.inKhatas([k._id]);
 async function saveK(k, patch) { const u = await store.khatas.update(k._id, patch); khatas.set(k._id, u); return u; }
 const tellK = (k) => broadcast('khatas', { at: Date.now() }, k.members.filter((m) => users.has(m)));
-const isFriend = (a, b) => [...khatas.values()].some((k) => !isGroup(k) && k.pair === pairKey(a, b));
+const isFriend = (a, b) => !!khatas.pairOf(a, b);
 async function memberBalanced(k, id) {
   const gl = groupLedger(await rowsOfK(k), k.members);
   return !gl.pairs.some((b) => b.from === id || b.to === id);

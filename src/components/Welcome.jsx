@@ -3,9 +3,11 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Lock } from '../screens';
 import { GoogleButton } from '../google';
+import { LS } from '../lib';
 
 export default function Welcome({ people, colors, onLogin, error, busy, onGoogle, onGuest, welcomeErr }) {
   const [old, setOld] = useState(false);
+  const last = people.find((p) => p.id === LS.get('khata.lastUser')); // is phone par pehle purana account chala tha
   if (old) return <Lock people={people} colors={colors} onLogin={onLogin} error={error} busy={busy} onBack={() => setOld(false)} />;
   return (
     <div className="lock welcome">
@@ -15,6 +17,13 @@ export default function Welcome({ people, colors, onLogin, error, busy, onGoogle
         <p className="tagline">Hisaab saaf, dosti pakki</p>
       </motion.div>
       <motion.div className="welcome-actions" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
+        {last && (
+          <>
+            <button className="btn wide primary" onClick={() => setOld(true)}>{last.name}: purana account kholo</button>
+            <p className="hint">Pehle se hisaab hai? Yahan se PIN daal kar kholo, phir Settings se Google jodo.</p>
+            <div className="or-line"><span>ya naya account</span></div>
+          </>
+        )}
         <GoogleButton onCredential={onGoogle} />
         <p className="hint">Google se login karo to data mehfooz: naye phone par bhi wapis mil jayega.</p>
         <div className="or-line"><span>ya</span></div>

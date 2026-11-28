@@ -73,3 +73,23 @@ test('naya Google = naya account; username unique', async () => {
 test('ghalat Google credential', async () => {
   assert.equal((await call('/auth/google', { body: { credential: 'kuch-bhi' } })).status, 401);
 });
+
+test('ghalti se bana khaali Google account: purane account se jodne par Google wahan aa jata hai', async () => {
+  const n = await call('/auth/google', { body: { credential: cred({ sub: 'g3', email: 'ab@x.com', name: 'Abdullah' }) } });
+  assert.equal(n.status, 201);
+  const old = await call('/login', { body: { user: 'abdullah', pin: '2120' } });
+  const link = await call('/account/google', { token: old.data.token, body: { credential: cred({ sub: 'g3', email: 'ab@x.com' }) } });
+  assert.equal(link.status, 200);
+  assert.equal(link.data.id, 'abdullah');
+  const again = await call('/auth/google', { body: { credential: cred({ sub: 'g3', email: 'ab@x.com' }) } });
+  assert.equal(again.data.me, 'abdullah');
+  assert.equal((await call('/account', { token: n.data.token })).status, 401); // khaali account khatam
+});
+
+test('jis naye account mein data ho woh Google nahi chhorta', async () => {
+  const n = await call('/auth/google', { body: { credential: cred({ sub: 'g4', email: 'z@x.com' }) } });
+  await call('/me/accounts', { token: n.data.token, body: { name: 'Cash', kind: 'cash', clientId: 'acc-test-1234' } });
+  const g = await call('/auth/guest', { method: 'POST' });
+  const c = await call('/account/google', { token: g.data.token, body: { credential: cred({ sub: 'g4', email: 'z@x.com' }) } });
+  assert.equal(c.status, 409);
+});

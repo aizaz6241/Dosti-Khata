@@ -88,7 +88,7 @@ function AccCard({ a, b, rates, onOpen, i = 0 }) {
 function EmptyMera({ onNewAccount, otherName }) {
   return (
     <div className="screen">
-      <header className="page-head"><h1>Mera Hisaab</h1><p className="private"><Lock size={13} /> Sirf aap ko dikhta hai. {otherName} ko nahi.</p></header>
+      <header className="page-head"><h1>Mera Hisaab</h1><p className="private"><Lock size={13} /> Sirf aap ko dikhta hai{otherName ? `. ${otherName} ko nahi.` : ", kisi aur ko nahi."}</p></header>
       <div className="empty mera-empty">
         <p><b>Apna pehla account banao.</b> Cash, bank, JazzCash, Easypaisa, Binance: jahan jahan paise hain.</p>
         <button className="btn primary" onClick={onNewAccount}><Plus size={18} /> Account banao</button>

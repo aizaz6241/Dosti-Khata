@@ -10,6 +10,7 @@ import { createAI } from './ai.js';
 import { personalRoutes } from './personal.js';
 import { createRates } from './rates.js';
 import { hookRoutes, hookAdminRoutes } from './hook.js';
+import { createGoogle } from './google.js';
 import { UTApi, UTFile } from 'uploadthing/server';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -42,10 +43,11 @@ app.use((req, res, next) => {
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'no-referrer',
     'Permissions-Policy': 'camera=(), geolocation=(), payment=(), usb=(), microphone=(self)',
-    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Opener-Policy': 'same-origin-allow-popups', // Google login ka popup
     'Content-Security-Policy': [
-      "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "font-src 'self' data:",
-      "img-src 'self' data: blob: https://utfs.io https://*.ufs.sh", "connect-src 'self'", "worker-src 'self' blob:",
+      "default-src 'self'", "script-src 'self' https://accounts.google.com/gsi/client", "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style", "font-src 'self' data:",
+      "img-src 'self' data: blob: https://utfs.io https://*.ufs.sh https://*.googleusercontent.com", "connect-src 'self' https://accounts.google.com/gsi/", "worker-src 'self' blob:",
+      "frame-src https://accounts.google.com/gsi/",
       "manifest-src 'self'", "media-src 'self' blob:", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'",
     ].join('; '),
   });
@@ -77,13 +79,58 @@ async function loadUsers() {
       const salt = crypto.randomBytes(16).toString('hex');
       u = await store.users.create({ _id: p.id, name: p.name, pinSalt: salt, pinHash: hashPin(p.pin, salt) });
     }
+    if (!u.username) u = (await store.users.update(p.id, { username: p.id })) || u; // purane accounts ka username = id
     users.set(p.id, u);
   }
+  // Baqi sab (Google / bina login wale) accounts
+  for (const u of await store.users.all()) if (!users.has(u._id)) users.set(u._id, u);
 }
+
+/* ---- naye accounts: Google ya bina login (guest) ---- */
+const google = createGoogle({ prod: PROD });
+const isMember = (id) => IDS.includes(id); // Aizaz-Abdullah wala dosti khata (abhi sirf in dono ka)
+const RESERVED = new Set(['admin', 'root', 'support', 'help', 'dosti', 'khata', 'dostikhata', 'ezox', 'api', 'system', 'official', 'bazario']);
+const normUser = (s) => String(s || '').trim().replace(/^@/, '').toLowerCase();
+const userOk = (s) => /^[a-z][a-z0-9_.]{2,19}$/.test(s) && !/[_.]{2}/.test(s) && !/[_.]$/.test(s) && !RESERVED.has(s);
+const userTaken = (s, exceptId) => [...users.values()].some((u) => u.username === s && u._id !== exceptId);
+const byGoogle = (sub) => [...users.values()].find((u) => u.googleSub === sub) || null;
+function freshUsername(name) {
+  let base = String(name || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '').slice(0, 14);
+  if (!/^[a-z]/.test(base) || base.length < 3) base = 'user';
+  if (base !== 'user' && userOk(base) && !userTaken(base)) return base;
+  for (let i = 0; i < 50; i++) {
+    const s = base + crypto.randomInt(1000, 10000);
+    if (userOk(s) && !userTaken(s)) return s;
+  }
+  return 'user' + crypto.randomBytes(5).toString('hex');
+}
+async function newUser(fields) {
+  const u = await store.users.create({
+    _id: 'u_' + crypto.randomBytes(9).toString('hex'),
+    tokenKey: crypto.randomBytes(24).toString('hex'),
+    username: freshUsername(fields.guest ? '' : fields.name),
+    ...fields,
+  });
+  users.set(u._id, u);
+  return u;
+}
+const profileOf = (u) => ({
+  id: u._id,
+  name: PEOPLE.find((p) => p.id === u._id)?.name || u.name || 'Mehmaan',
+  username: u.username || null,
+  email: u.email || null,
+  google: !!u.googleSub,
+  guest: !u.googleSub && !u.pinHash,
+  legacy: !!u.pinHash,
+  member: isMember(u._id),
+});
+const cleanName = (s) => String(s || '').replace(/[<>]/g, '').trim().slice(0, 40);
 
 // Token PIN se juda hai: PIN badlo to purane sab login khud band. Har token 180 din chalta hai (app khud naya leti rehti hai).
 const TOKEN_DAYS = 180;
-const sign = (u, exp) => crypto.createHmac('sha256', SECRET).update(exp ? `${u._id}:${u.pinHash}:${exp}` : `${u._id}:${u.pinHash}`).digest('hex');
+// Purane accounts ka token PIN se juda; naye accounts ka tokenKey se
+const keyOfUser = (u) => u.pinHash || u.tokenKey || '';
+const sign = (u, exp) => crypto.createHmac('sha256', SECRET).update(exp ? `${u._id}:${keyOfUser(u)}:${exp}` : `${u._id}:${keyOfUser(u)}`).digest('hex');
 const tokenFor = (u) => { const exp = Math.floor(Date.now() / 1000) + TOKEN_DAYS * 86400; return `${u._id}.${exp}.${sign(u, exp)}`; };
 const LEGACY_UNTIL = Date.parse('2027-02-01T00:00:00Z'); // purane (bina muddat) tokens sirf tab tak, app inhein khud badal deti hai
 const safeEq = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -96,7 +143,7 @@ function userFromToken(tok) {
     if (!(exp > Date.now() / 1000)) return null;
     return safeEq(parts[2], sign(u, parts[1])) ? u : null;
   }
-  if (parts.length === 2 && Date.now() < LEGACY_UNTIL) return safeEq(parts[1], sign(u)) ? u : null;
+  if (parts.length === 2 && u.pinHash && Date.now() < LEGACY_UNTIL) return safeEq(parts[1], sign(u)) ? u : null;
   return null;
 }
 const tokenExp = (tok) => { const p = String(tok || '').split('.'); return p.length === 3 ? Number(p[1]) : 0; };
@@ -130,7 +177,7 @@ app.post('/api/login', (req, res) => {
   const id = String(req.body?.user || '');
   const u = users.get(id);
   const key = `${req.ip}:${id}`;
-  if (!u) return res.status(400).json({ error: 'Account chunein.' });
+  if (!u || !u.pinHash) return res.status(400).json({ error: 'Account chunein.' });
   if (limited(key)) return res.status(429).json({ error: 'Bohat dafa ghalat PIN. 10 minute baad koshish karein.' });
   if (acctLocked(id)) return res.status(429).json({ error: 'Is account par bohat ghalat koshishein hui hain. 1 ghante baad koshish karein.' });
   if (!pinOk(u, String(req.body?.pin || '').slice(0, 12))) {
@@ -138,7 +185,29 @@ app.post('/api/login', (req, res) => {
     return res.status(401).json({ error: 'PIN ghalat hai. Dobara likhein.' });
   }
   tries.delete(key);
-  res.json({ token: tokenFor(u), me: u._id, people: publicPeople() });
+  res.json({ token: tokenFor(u), me: u._id, people: publicPeople(), profile: profileOf(u) });
+});
+
+/* ---------------- Google / bina login ---------------- */
+app.get('/api/auth/config', (_req, res) => res.json({ googleClientId: google.clientId }));
+const guestHits = new Map(); setInterval(() => guestHits.clear(), 3600e3).unref();
+app.post('/api/auth/guest', async (req, res, next) => {
+  try {
+    const n = (guestHits.get(req.ip) || 0) + 1; guestHits.set(req.ip, n);
+    if (n > 10) return res.status(429).json({ error: 'Bohat naye account ban gaye. Thori der baad.' });
+    const u = await newUser({ name: 'Mehmaan', guest: true });
+    res.status(201).json({ token: tokenFor(u), me: u._id, people: publicPeople(), profile: profileOf(u) });
+  } catch (e) { next(e); }
+});
+// Google se login: is Google ka account ho to wohi khulega, warna naya banega (ek Google = ek account)
+app.post('/api/auth/google', async (req, res, next) => {
+  try {
+    const g = await google.verify(req.body?.credential);
+    let u = byGoogle(g.sub);
+    const created = !u;
+    if (!u) u = await newUser({ name: cleanName(g.name) || g.email.split('@')[0], googleSub: g.sub, email: g.email });
+    res.status(created ? 201 : 200).json({ token: tokenFor(u), me: u._id, people: publicPeople(), profile: profileOf(u), created });
+  } catch (e) { next(e); }
 });
 
 /* ---------------- reminders (scheduled ping) ---------------- */
@@ -220,14 +289,66 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+/* ---------------- mera account ---------------- */
+app.get('/api/account', (req, res) => res.set('Cache-Control', 'no-store').json(profileOf(users.get(req.me))));
+// Is account se Google jodo. Agar yeh Google pehle se kisi aur account se juda hai to 409: app poochegi kya karna hai.
+app.post('/api/account/google', async (req, res, next) => {
+  try {
+    const u = users.get(req.me);
+    const g = await google.verify(req.body?.credential);
+    const other = byGoogle(g.sub);
+    if (other && other._id !== u._id) return res.status(409).json({ error: 'Is Google se pehle hi ek account bana hua hai.', conflict: true, email: g.email });
+    if (u.googleSub && u.googleSub !== g.sub) return res.status(400).json({ error: 'Is account se pehle hi doosra Google juda hai.' });
+    const patch = { googleSub: g.sub, email: g.email, guest: false };
+    if (!u.pinHash && (!u.name || u.name === 'Mehmaan')) patch.name = cleanName(g.name) || u.name;
+    const updated = await store.users.update(u._id, patch);
+    users.set(u._id, updated);
+    res.json(profileOf(updated));
+  } catch (e) { next(e); }
+});
+app.post('/api/account/username', async (req, res, next) => {
+  try {
+    const s = normUser(req.body?.username);
+    if (!userOk(s)) return res.status(400).json({ error: 'Username 3 se 20 huroof: a-z, 0-9, _ ya . (pehla harf a-z).' });
+    if (userTaken(s, req.me)) return res.status(409).json({ error: `@${s} pehle se kisi ka hai. Koi aur rakho.` });
+    const updated = await store.users.update(req.me, { username: s });
+    users.set(req.me, updated);
+    res.json(profileOf(updated));
+  } catch (e) {
+    if (e?.code === 11000) return res.status(409).json({ error: 'Yeh username pehle se kisi ka hai.' });
+    next(e);
+  }
+});
+app.post('/api/account/name', async (req, res, next) => {
+  try {
+    if (isMember(req.me)) return res.status(400).json({ error: 'Is account ka naam abhi nahi badal sakta.' });
+    const name = cleanName(req.body?.name);
+    if (name.length < 2) return res.status(400).json({ error: 'Naam likho.' });
+    const updated = await store.users.update(req.me, { name });
+    users.set(req.me, updated);
+    res.json(profileOf(updated));
+  } catch (e) { next(e); }
+});
+
+// Dosti khata (Aizaz-Abdullah) aur Bazario abhi sirf un dono ke liye. Naye log sirf "Mera Hisaab" chalayen.
+app.use(['/api/entries', '/api/ai', '/api/files', '/api/me/hook'], (req, res, next) => {
+  if (isMember(req.me)) return next();
+  if (req.method === 'GET' && req.baseUrl === '/api/entries' && req.path === '/') {
+    return res.set('Cache-Control', 'no-store').json({ me: req.me, people: publicPeople(), rows: [], activity: [], member: false, at: Date.now() });
+  }
+  if (req.method === 'GET' && req.baseUrl === '/api/ai' && req.path === '/status') return res.json({ enabled: false });
+  if (req.method === 'GET' && req.baseUrl === '/api/me/hook') return res.json({ active: false });
+  return res.status(403).json({ error: 'Yeh hissa aap ke account ke liye nahi.' });
+});
+
 /* ---------------- real-time (Server-Sent Events) ---------------- */
 const streams = new Set(); // { res, me }
 function broadcast(event, data, onlyUser) {
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const s of streams) if (!onlyUser || s.me === onlyUser) s.res.write(msg);
+  for (const s of streams) if (onlyUser ? s.me === onlyUser : isMember(s.me)) s.res.write(msg); // saanjhi khabar sirf khate walon ko
 }
 // Live stream ka ticket: 10 minute ka, sirf stream ke liye (asal login token URL / logs mein na jaye)
-const ticketSig = (id, exp) => crypto.createHmac('sha256', SECRET).update(`stream:${id}:${users.get(id)?.pinHash}:${exp}`).digest('hex');
+const ticketSig = (id, exp) => crypto.createHmac('sha256', SECRET).update(`stream:${id}:${keyOfUser(users.get(id) || {})}:${exp}`).digest('hex');
 app.post('/api/stream/ticket', (req, res) => { const exp = Math.floor(Date.now() / 1000) + 600; res.json({ ticket: `${req.me}.${exp}.${ticketSig(req.me, exp)}` }); });
 app.get('/api/stream', (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
@@ -343,6 +464,7 @@ app.post('/api/token', (req, res) => {
 app.post('/api/pin', async (req, res, next) => {
   try {
     const u = users.get(req.me);
+    if (!u.pinHash) return res.status(400).json({ error: 'Is account ka server PIN nahi hai. App lock Settings se lagao.' });
     const { oldPin, newPin } = req.body || {};
     const key = 'pin:' + req.me;
     if (limited(key)) return res.status(429).json({ error: 'Bohat dafa ghalat. 10 minute baad.' });

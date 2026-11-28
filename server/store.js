@@ -34,7 +34,15 @@ function mongoStore(uri) {
     { timestamps: true, minimize: false }
   ));
   const User = mongoose.models.User || mongoose.model('User', new mongoose.Schema(
-    { _id: String, name: String, pinHash: String, pinSalt: String },
+    {
+      _id: String, name: String, pinHash: String, pinSalt: String,
+      // Naye accounts (Google / bina login): PIN server par nahi, token ki chaabi tokenKey
+      tokenKey: String,
+      username: { type: String, index: { unique: true, sparse: true } },
+      googleSub: { type: String, index: { unique: true, sparse: true } },
+      email: String,
+      guest: Boolean,
+    },
     { timestamps: true }
   ));
   const File = mongoose.models.File || mongoose.model('File', new mongoose.Schema(

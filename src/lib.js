@@ -20,6 +20,7 @@ export async function api(path, { method = 'GET', body } = {}) {
   if (!res.ok) {
     const err = new Error(data.error || 'Internet check karein, phir dobara koshish karein.');
     err.status = res.status;
+    err.data = data;
     throw err;
   }
   return data;

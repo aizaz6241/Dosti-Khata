@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { createStore } from './store.js';
+import { createStore, SYNC_MAX_AGE } from './store.js';
 import { computeLedger, other, dueBefore, groupLedger } from './ledger.js';
 import { setupPush } from './push.js';
 import { snapshot, diff, shareOf } from './activity.js';
@@ -45,6 +45,17 @@ const clientIp = (req) => {
   return ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip; // IPv6: poora /64 ek ginti
 };
 app.disable('x-powered-by');
+
+// API ka version: app /api/v1/... bulati hai. Kal API badle to /api/v2 bana kar purani app bhi chalti rahe.
+// (Purana /api/... bhi abhi chalta hai, purani app aur Bazario ke liye.)
+app.use((req, _res, next) => { if (req.url.startsWith('/api/v1/')) req.url = '/api/' + req.url.slice(8); next(); });
+// Bohat purani app (MIN_APP_BUILD se kam): "update karo" (426). App khud naya version le leti hai.
+const MIN_APP_BUILD = Number(process.env.MIN_APP_BUILD || 0);
+app.use('/api', (req, res, next) => {
+  const b = Number(req.get('x-app-build'));
+  if (MIN_APP_BUILD && Number.isFinite(b) && b > 0 && b < MIN_APP_BUILD) return res.status(426).json({ error: 'App purani ho gayi hai. Update ho rahi hai...', update: true });
+  next();
+});
 
 // Hifazati headers: page kisi aur site mein chhup kar na khule, sirf apni files chalein, waghera
 app.use((req, res, next) => {
@@ -122,6 +133,7 @@ async function loadUsers() {
       } else { pinLocked.add(p.id); console.error(`KHATRA: ${p.id} ka PIN abhi bhi public wala hai. PIN login band. App se PIN badlo ya PIN_${p.id.toUpperCase()} env lagao.`); }
     }
     if (!u.username) u = (await store.users.update(p.id, { username: p.id })) || u; // purane accounts ka username = id
+    await store.registers.claim('u:' + u.username, u._id); // pehle se ho to koi baat nahi
     users.set(p.id, u);
   }
   // Baqi sab (Google / bina login wale) accounts
@@ -147,15 +159,43 @@ function freshUsername(name) {
   }
   return 'user' + crypto.randomBytes(5).toString('hex');
 }
+// Registers: username / Google / do logon ka khata ek hi ka ho. Pehle register mein jagah lo, phir likho.
+// (Kal database tukron mein bata to unique index kaam nahi karega; yeh fehrist karegi.)
+const REG = { user: (s) => 'u:' + s, google: (s) => 'g:' + s, pair: (s) => 'p:' + s };
+async function claimUsername(name, id) {
+  for (let i = 0; i < 6; i++) {
+    const s = i === 0 ? name : freshUsername(name);
+    if (await store.registers.claim(REG.user(s), id)) return s;
+  }
+  const s = 'user' + crypto.randomBytes(5).toString('hex');
+  if (await store.registers.claim(REG.user(s), id)) return s;
+  throw new Error('Username nahi mila, dobara koshish karo.');
+}
 async function newUser(fields) {
-  const u = await store.users.create({
-    _id: 'u_' + crypto.randomBytes(9).toString('hex'),
-    tokenKey: crypto.randomBytes(24).toString('hex'),
-    username: freshUsername(fields.guest ? '' : fields.name),
-    ...fields,
-  });
-  users.set(u._id, u);
-  return u;
+  const id = 'u_' + crypto.randomBytes(9).toString('hex');
+  if (fields.googleSub && !(await store.registers.claim(REG.google(fields.googleSub), id))) {
+    // Isi waqt doosri request ne yehi Google account bana diya: wohi lo
+    const ref = await store.registers.get(REG.google(fields.googleSub));
+    const ex = users.get(ref) || (ref && await store.users.get(ref));
+    if (ex) { users.set(ex._id, ex); return ex; }
+    throw Object.assign(new Error('Thori der baad dobara koshish karo.'), { status: 409 });
+  }
+  let username;
+  try {
+    username = await claimUsername(freshUsername(fields.guest ? '' : fields.name), id);
+    const u = await store.users.create({ _id: id, tokenKey: crypto.randomBytes(24).toString('hex'), username, ...fields });
+    users.set(u._id, u);
+    return u;
+  } catch (e) { // aadha kaam wapas
+    if (username) await store.registers.release(REG.user(username), id).catch(() => {});
+    if (fields.googleSub) await store.registers.release(REG.google(fields.googleSub), id).catch(() => {});
+    throw e;
+  }
+}
+async function dropUser(u) {
+  await store.users.remove(u._id); users.delete(u._id);
+  if (u.username) await store.registers.release(REG.user(u.username), u._id);
+  if (u.googleSub) await store.registers.release(REG.google(u.googleSub), u._id);
 }
 const profileOf = (u) => ({
   id: u._id,
@@ -215,6 +255,7 @@ async function loadKhatas() {
   for (const k of await store.khatas.all()) khatas.set(k._id, k);
   if (!khatas.has(LEGACY_K)) {
     const k = await store.khatas.create({ _id: LEGACY_K, members: [...IDS], pair: pairKey(...IDS), createdBy: IDS[0], nicknames: {} });
+    await store.registers.claim('p:' + k.pair, k._id);
     khatas.set(k._id, k);
   }
 }
@@ -222,13 +263,25 @@ async function khataBetween(a, b, by) {
   const pk = pairKey(a, b);
   const ex = khatas.pairOf(a, b);
   if (ex) return { k: ex, created: false };
+  const id = 'k_' + crypto.randomBytes(9).toString('hex');
+  const existing = async () => { // dono ne ek hi waqt QR/link khola: doosri koshish wala khata pehle se ban chuka
+    const ref = await store.registers.get(REG.pair(pk));
+    const k = (ref && await store.khatas.get(ref)) || await store.khatas.find({ pair: pk });
+    if (k) khatas.set(k._id, k);
+    return k;
+  };
+  if (!(await store.registers.claim(REG.pair(pk), id))) {
+    const k = await existing();
+    if (k) return { k, created: false };
+    throw Object.assign(new Error('Thori der baad dobara koshish karo.'), { status: 409 });
+  }
   let k;
-  try { k = await store.khatas.create({ _id: 'k_' + crypto.randomBytes(9).toString('hex'), members: [a, b], pair: pk, createdBy: by, nicknames: {} }); }
-  catch (e) { // dono ne ek hi waqt QR/link khola: doosri koshish wala khata pehle se ban chuka
+  try { k = await store.khatas.create({ _id: id, members: [a, b], pair: pk, createdBy: by, nicknames: {} }); }
+  catch (e) {
+    await store.registers.release(REG.pair(pk), id).catch(() => {});
     if (e?.code !== 11000) throw e;
-    k = await store.khatas.find({ pair: pk });
+    k = await existing();
     if (!k) throw e;
-    khatas.set(k._id, k);
     return { k, created: false };
   }
   khatas.set(k._id, k);
@@ -307,7 +360,8 @@ app.post('/api/login', async (req, res, next) => { try {
   const u = users.get(id);
   const key = `${clientIp(req)}:${id}`;
   if (!u || !u.pinHash) return res.status(400).json({ error: 'Account chunein.' });
-  if (pinLocked.has(id)) return res.status(403).json({ error: 'Is account ka PIN login hifazat ke liye band hai. Google se login karein.' });
+  // Jis purane account se Google jud chuka, us ka PIN login band (ek hi darwaza: Google)
+  if (pinLocked.has(id) || u.googleSub) return res.status(403).json({ error: 'Is account ka PIN login hifazat ke liye band hai. Google se login karein.', google: true });
   if (limited(key)) return res.status(429).json({ error: 'Bohat dafa ghalat PIN. 10 minute baad koshish karein.' });
   if (acctLocked(id)) return res.status(429).json({ error: 'Is account par bohat ghalat koshishein hui hain. 1 ghante baad koshish karein.' });
   if (!(await pinOkAsync(u, String(req.body?.pin || '').slice(0, 12)))) {
@@ -364,17 +418,18 @@ async function once(key, fn) {
 }
 
 // Sirf un khaton ka hisaab jin ke kisi bande ne notifications on ki hain, aur ek waqt mein thore thore (memory na bhare)
-async function* booksFor() {
+// Saari entries nahi parhte: har khate ka save wala hisaab + sirf aaj ki entries (pehle roz har khate ki har entry parhi jati thi)
+async function* booksFor(today) {
   const subbed = new Set(await store.subs.users());
   const list = [...khatas.values()].filter((k) => k.members.some((m) => subbed.has(m)));
-  for (let i = 0; i < list.length; i += 50) {
-    const part = list.slice(i, i + 50);
-    const rows = await store.entries.inKhatas(part.map((k) => k._id));
+  for (let i = 0; i < list.length; i += 200) {
+    const part = list.slice(i, i + 200);
+    const [sums, rows] = await Promise.all([balancesFor(part), today ? store.entries.onDay(part.map((k) => k._id), today) : []]);
     const byK = new Map();
     for (const r of rows) { const k = kOf(r); if (!byK.has(k)) byK.set(k, []); byK.get(k).push(r); }
     for (const k of part) {
-      const kr = byK.get(k._id) || [];
-      yield { k, rows: kr, ledger: isGroup(k) ? null : computeLedger(kr, k.members), pairs: isGroup(k) ? groupLedger(kr, k.members).pairs : null };
+      const sum = sums.get(k._id);
+      yield { k, rows: byK.get(k._id) || [], sum, balance: sum.kind === 'pair' ? sum.balance : null, pairs: sum.kind === 'group' ? sum.pairs : null };
     }
   }
 }
@@ -391,13 +446,13 @@ async function runRemindersNow(now, force) {
   if (force === 'daily' || t.mins >= 21 * 60 + 45) {
     const ran = await once(`daily:${t.date}`, async () => {
       const per = new Map();
-      for await (const b of booksFor()) {
+      for await (const b of booksFor(t.date)) {
         const n = b.rows.filter((r) => r.date === t.date && (isGroup(b.k) || r.type !== 'expense' || Number(r.shares?.[other(r.paidBy, b.k.members)] || 0) > 0)).length;
         for (const m of b.k.members) {
           if (!users.has(m)) continue; // sirf-naam wale log
           const x = per.get(m) || { n: 0, open: [] };
           x.n += n;
-          if (b.ledger?.balance.amount > 0) x.open.push(b.ledger.balance);
+          if (b.balance?.amount > 0) x.open.push(b.balance);
           for (const p of b.pairs || []) if (p.from === m || p.to === m) x.open.push(p);
           per.set(m, x);
         }
@@ -428,8 +483,8 @@ async function runRemindersNow(now, force) {
   if (force === 'monthly' || (t.day >= 1 && t.day <= 5 && t.mins >= 9 * 60 && t.mins < 21 * 60 && !(await store.meta.get(`monthly-scan:${t.date}`)))) {
     let any = false;
     for await (const b of booksFor()) {
-      if (!b.ledger) continue; // group: roz wali notification kaafi
-      const due = dueBefore(b.ledger, t.month);
+      if (b.sum.kind !== 'pair') continue; // group: roz wali notification kaafi
+      const due = duesBefore(b.sum, t.month);
       if (!(due.amount > 0)) continue;
       const ran = await once(`monthly:${t.date}:${b.k._id}`, async () => {
         const url = '/?khata=' + b.k._id;
@@ -491,10 +546,13 @@ app.post('/api/account/google', async (req, res, next) => {
     const other = byGoogle(g.sub);
     if (other && other._id !== u._id) {
       // Ghalti se Google se naya (khaali) account ban gaya tha? To Google us se hata kar is account se jod do.
-      if (await emptyAccount(other)) { await store.users.remove(other._id); users.delete(other._id); }
+      if (await emptyAccount(other)) await dropUser(other);
       else return res.status(409).json({ error: 'Is Google se pehle hi ek account bana hua hai.', conflict: true, email: g.email });
     }
     if (u.googleSub && u.googleSub !== g.sub) return res.status(400).json({ error: 'Is account se pehle hi doosra Google juda hai.' });
+    if (u.googleSub !== g.sub && !(await store.registers.claim(REG.google(g.sub), u._id))) {
+      return res.status(409).json({ error: 'Is Google se pehle hi ek account bana hua hai.', conflict: true, email: g.email });
+    }
     const patch = { googleSub: g.sub, email: g.email, guest: false };
     if (!u.pinHash && (!u.name || u.name === 'Mehmaan')) patch.name = cleanName(g.name) || u.name;
     const updated = await store.users.update(u._id, patch);
@@ -507,8 +565,14 @@ app.post('/api/account/username', async (req, res, next) => {
     const s = normUser(req.body?.username);
     if (!userOk(s)) return res.status(400).json({ error: 'Username 3 se 20 huroof: a-z, 0-9, _ ya . (pehla harf a-z).' });
     if (userTaken(s, req.me)) return res.status(409).json({ error: `@${s} pehle se kisi ka hai. Koi aur rakho.` });
-    const updated = await store.users.update(req.me, { username: s });
+    const old = users.get(req.me)?.username;
+    if (old === s) return res.json(profileOf(users.get(req.me)));
+    if (!(await store.registers.claim(REG.user(s), req.me))) return res.status(409).json({ error: `@${s} pehle se kisi ka hai. Koi aur rakho.` });
+    let updated;
+    try { updated = await store.users.update(req.me, { username: s }); }
+    catch (e) { await store.registers.release(REG.user(s), req.me).catch(() => {}); throw e; }
     users.set(req.me, updated);
+    if (old) await store.registers.release(REG.user(old), req.me).catch(() => {});
     res.json(profileOf(updated));
   } catch (e) {
     if (e?.code === 11000) return res.status(409).json({ error: 'Yeh username pehle se kisi ka hai.' });
@@ -541,6 +605,9 @@ app.post('/api/account/delete', async (req, res, next) => {
       { name: 'Deleted user', deleted: true, deletedAt: new Date().toISOString(), tokenKey: crypto.randomBytes(24).toString('hex'), tokenGen: (u?.tokenGen || 0) + 1 },
       ['username', 'googleSub', 'email', 'pinHash', 'pinSalt', 'guest']);
     if (updated) users.set(id, updated);
+    // Username aur Google register se bhi azaad (koi aur le sake)
+    if (u?.username) await store.registers.release(REG.user(u.username), id).catch(() => {});
+    if (u?.googleSub) await store.registers.release(REG.google(u.googleSub), id).catch(() => {});
     for (const r of [...(streams.get(id) || [])]) r.end();
     res.json({ ok: true });
   } catch (e) { next(e); }
@@ -669,8 +736,8 @@ async function saveK(k, patch) { const u = await store.khatas.update(k._id, patc
 const tellK = (k) => broadcast('khatas', { at: Date.now() }, k.members.filter((m) => users.has(m)));
 const isFriend = (a, b) => !!khatas.pairOf(a, b);
 async function memberBalanced(k, id) {
-  const gl = groupLedger(await rowsOfK(k), k.members);
-  return !gl.pairs.some((b) => b.from === id || b.to === id);
+  const gl = (await balancesFor([k])).get(k._id);
+  return !(gl.pairs || []).some((b) => b.from === id || b.to === id);
 }
 function groupOr404(req, res, adminOnly) {
   const k = khatas.get(req.params.id);
@@ -679,21 +746,72 @@ function groupOr404(req, res, adminOnly) {
   return k;
 }
 // Ghost (sirf naam) ki jagah asli banda: group aur us ki sab entries mein
+// Sab entries aur group ek saath (transaction): beech mein kuch toote to kuch bhi na badle, aadha hisaab na bane
 async function replaceMember(k, oldId, newId) {
   if (k.members.includes(newId)) throw Object.assign(new Error('Yeh banda pehle se group mein hai.'), { status: 400 });
+  const list = [];
   for (const r of await rowsOfK(k)) {
     const patch = {};
     if (r.paidBy === oldId) patch.paidBy = newId;
     if (r.from === oldId) patch.from = newId;
     if (r.to === oldId) patch.to = newId;
     if (r.shares && oldId in r.shares) { const sh = { ...r.shares, [newId]: r.shares[oldId] }; delete sh[oldId]; patch.shares = sh; }
-    if (Object.keys(patch).length) await store.entries.update(String(r._id), patch);
+    if (Object.keys(patch).length) list.push({ id: r._id, patch });
   }
-  return saveK(k, {
+  const kPatch = {
     members: k.members.map((m) => (m === oldId ? newId : m)),
     ghosts: (k.ghosts || []).map((g) => (g.id === oldId ? { ...g, claimedBy: newId } : g)),
     pending: (k.pending || []).filter((p) => p.id !== newId),
+  };
+  const u = await store.tx(async (session) => {
+    await store.entries.bulkPatch(list, session);
+    return store.khatas.update(k._id, kPatch, session);
   });
+  khatas.set(k._id, u);
+  refreshBalance(u).catch(() => {});
+  return u;
+}
+
+/* ---- bana hua hisaab (balances): har khate ka hisaab save, har dafa saari entries jodni na parein ---- */
+const r2 = (n) => Math.round(Number(n) * 100) / 100;
+function ledgerSummary(k, rows) {
+  if (isGroup(k)) { const gl = groupLedger(rows, k.members); return { kind: 'group', pairs: gl.pairs, net: gl.net }; }
+  const L = computeLedger(rows, k.members);
+  const dues = new Map(); // mahina -> us mahine ka abhi tak baqi hissa
+  for (const e of L.entries) {
+    if (!(e.calc.left > 0)) continue;
+    const m = String(e.date).slice(0, 7);
+    const d = dues.get(m) || { m, from: e.calc.debtor, to: e.calc.creditor, amount: 0 };
+    d.amount = r2(d.amount + e.calc.left);
+    dues.set(m, d);
+  }
+  return { kind: 'pair', balance: L.balance, dues: [...dues.values()].sort((a, b) => a.m.localeCompare(b.m)) };
+}
+async function refreshBalance(k) {
+  const at = Date.now(); // entries parhne se pehle ka waqt: is ke baad koi tabdeeli = purana hisaab
+  const data = ledgerSummary(k, await rowsOfK(k));
+  await store.balances.put(k._id, at, data);
+  return data;
+}
+// Kai khaton ka hisaab: save wala, aur agar baad mein koi entry badli / miti ho to naya bana kar
+async function balancesFor(list) {
+  const ids = list.map((k) => k._id);
+  const [saved, lastE, lastG] = await Promise.all([store.balances.get(ids), store.entries.lastChange(ids), store.gone.lastChange(ids)]);
+  const byId = new Map(saved.map((b) => [b._id, b]));
+  const out = new Map();
+  for (const k of list) {
+    const b = byId.get(k._id);
+    const changed = Math.max(lastE.get(k._id) || 0, lastG.get(k._id) || 0);
+    const ok = b && b.at >= changed && b.data?.kind === (isGroup(k) ? 'group' : 'pair');
+    out.set(k._id, ok ? b.data : await refreshBalance(k));
+  }
+  return out;
+}
+// Is mahine se pehle ke mahinon ka baqi (purana dueBefore, ab save wale hisaab se)
+function duesBefore(sum, month) {
+  let from = null, to = null, amount = 0;
+  for (const d of sum?.dues || []) if (d.m < month) { from = d.from; to = d.to; amount = r2(amount + d.amount); }
+  return { from, to, amount };
 }
 // prev: purani entry (badalte waqt). Jo banda group chhor chuka, us ka purana hissa bhi entry badalne par chalta rahe.
 function cleanGroup(body, who, k, prev) {
@@ -1025,7 +1143,7 @@ app.post('/api/push/test', async (req, res, next) => {
 });
 
 // Nayi entry / tabdeeli par doosre ko batao
-async function tellOther(row, action, me, act) {
+async function tellOther(row, action, me, act, sum) {
   try {
     const k = khatas.get(kOf(row));
     if (!k) return;
@@ -1048,7 +1166,7 @@ async function tellOther(row, action, me, act) {
     if (row.note) line += `: ${row.note}`;
     if (action === 'update' && act?.changes?.length) line = `${row.note || 'Entry'}: ${changeText(act.changes, to)}`;
     if (action === 'delete') line = `${row.note || 'Entry'} (${rsTxt(shareOf(snapshot(row), IDS))}) hata di`;
-    const ledger = computeLedger(await rowsOfK(k), IDS);
+    const ledger = { balance: (sum?.kind === 'pair' ? sum : await refreshBalance(k)).balance };
     const title = { create: `${by} ne nayi entry likhi`, update: `${by} ne entry badli`, delete: `${by} ne entry delete ki` }[action];
     await push.notify(to, { title, body: `${line}. ${balanceLine(ledger.balance, to)}`, tag: 'entry-' + (row.clientId || row._id), url: '/?khata=' + k._id });
   } catch (e) { console.error('Notify nahi hua:', e.message); }
@@ -1080,7 +1198,11 @@ async function changed(action, before, after, me) {
   const ids = idsOfRow(row);
   const privateOnly = row?.type === 'expense' && !shareOf(snapshot(before), ids) && !shareOf(snapshot(after), ids);
   broadcast('change', { action, by: me, khataId: kOf(row), at: Date.now() }, privateOnly ? me : ids); // log ke baad; "sirf apna" kharcha sirf apne phones ko
-  if (action !== 'update' || act) await tellOther(after || before, action, me, act);
+  // Khate ka hisaab dobara bana kar save (notification aur reminders yahi use karte hain)
+  let sum = null;
+  const k = khatas.get(kOf(row));
+  if (k) try { sum = await refreshBalance(k); } catch (e) { console.error('Hisaab save nahi hua:', e.message); }
+  if (action !== 'update' || act) await tellOther(after || before, action, me, act, sum);
 }
 
 // Purana ho raha token naya karo (app khud karti hai)
@@ -1197,6 +1319,55 @@ function actFor(a, me) {
   return { ...a, before, after, changes: (a.changes || []).filter((c) => !['amount', 'split', 'parts'].includes(c.f)) };
 }
 const ACT_LIMIT = 600; // mere khaton ki aakhri itni tabdeeliyan
+function actViews(all, mineK, me) {
+  return all.filter((a) => {
+    const k = mineK.get(kOf(a));
+    return k && (isGroup(k) || a.by === me || shareOf(a.before, k.members) > 0 || shareOf(a.after, k.members) > 0);
+  }).map((a) => (isGroup(mineK.get(kOf(a))) ? a : actFor(a, me))).filter(Boolean).map((a) => ({ ...a, khataId: kOf(a) }));
+}
+function requestsView(inc, out) {
+  return {
+    incoming: inc.filter((i) => !i.group || isGroup(khatas.get(i.group))).map((i) => ({ id: String(i._id), from: publicUser(i.from), at: i.createdAt, ...(i.group ? { group: { id: i.group, name: khatas.get(i.group).name, count: khatas.get(i.group).members.length } } : {}) })),
+    outgoing: out.filter((i) => !i.group).map((i) => ({ id: String(i._id), to: publicUser(i.to), at: i.createdAt })),
+  };
+}
+
+// "Sirf jo badla": phone batata hai pichli dafa kab liya (since) aur kaun se khate us ke paas hain (known).
+// Server sirf badli entries + mitai hui entries ki parchiyan bhejta hai. Naye khate (ya bohat purana phone) = poora.
+// (Har dafa saara data bhejna: 3 saal baad har bande ki hazaron entries, har dafa. Yeh nahi chalega.)
+const SYNC_LAG = 5000; // thora peeche se: is waqt likhi ja rahi cheez bhi agli dafa zaroor aaye (dobara aaye to phone jod leta hai)
+app.post('/api/sync', async (req, res, next) => {
+  try {
+    const me = req.me, start = Date.now();
+    const since = Number(req.body?.since) || 0;
+    const known = new Set(Array.isArray(req.body?.known) ? req.body.known.slice(0, 5000).map(String) : []);
+    const ks = myKhatas(me);
+    const mineK = new Map(ks.map((k) => [k._id, k]));
+    const kids = ks.map((k) => k._id);
+    const full = !since || since > start || start - since > SYNC_MAX_AGE;
+    const fresh = full ? kids : kids.filter((id) => !known.has(id));
+    const old = full ? [] : kids.filter((id) => known.has(id));
+    const [freshRows, changedRows, gone, actFresh, actNew, inc, out] = await Promise.all([
+      store.entries.inKhatas(fresh), store.entries.inKhatasSince(old, since), store.gone.since(old, since),
+      store.activity.recentIn(fresh, ACT_LIMIT), store.activity.inSince(old, since, ACT_LIMIT),
+      store.invites.all({ to: me, status: 'pending' }), store.invites.all({ from: me, status: 'pending' }),
+    ]);
+    const goneKeys = gone.map((g) => g.key);
+    const rows = [];
+    for (const r of [...freshRows, ...changedRows]) {
+      const k = mineK.get(kOf(r));
+      if (!k) continue;
+      const v = isGroup(k) ? r : viewFor(r, me);
+      if (v) rows.push({ ...v, khataId: kOf(r) });
+      else goneKeys.push(String(r._id)); // ab mujhe dikhni nahi chahiye (masalan "sirf apna" ban gayi)
+    }
+    const activity = actViews([...actFresh, ...actNew], mineK, me).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, ACT_LIMIT);
+    res.set('Cache-Control', 'no-store').json({
+      me, people: publicPeople(), khatas: ks.map((k) => khataView(k, me)), requests: requestsView(inc, out),
+      full, fresh: full ? kids : fresh, rows, gone: goneKeys, activity, cursor: start - SYNC_LAG,
+    });
+  } catch (e) { next(e); }
+});
 // Wohi data dobara mangwaya (kuch nahi badla) to sirf "304: wohi hai" — poora data dobara net par nahi jata
 function sendTagged(req, res, body) {
   const json = JSON.stringify(body);
@@ -1219,15 +1390,8 @@ app.get('/api/entries', async (req, res, next) => {
       store.invites.all({ to: req.me, status: 'pending' }), store.invites.all({ from: req.me, status: 'pending' }),
     ]);
     const mine = rows.filter((r) => mineK.has(kOf(r))).map((r) => (isGroup(mineK.get(kOf(r))) ? r : viewFor(r, req.me))).filter(Boolean).map((r) => ({ ...r, khataId: kOf(r) }));
-    const activity = all.filter((a) => {
-      const k = mineK.get(kOf(a));
-      return k && (isGroup(k) || a.by === req.me || shareOf(a.before, k.members) > 0 || shareOf(a.after, k.members) > 0);
-    }).map((a) => (isGroup(mineK.get(kOf(a))) ? a : actFor(a, req.me))).filter(Boolean).map((a) => ({ ...a, khataId: kOf(a) }));
-    const requests = {
-      incoming: inc.filter((i) => !i.group || isGroup(khatas.get(i.group))).map((i) => ({ id: String(i._id), from: publicUser(i.from), at: i.createdAt, ...(i.group ? { group: { id: i.group, name: khatas.get(i.group).name, count: khatas.get(i.group).members.length } } : {}) })),
-      outgoing: out.filter((i) => !i.group).map((i) => ({ id: String(i._id), to: publicUser(i.to), at: i.createdAt })),
-    };
-    sendTagged(req, res, { me: req.me, people: publicPeople(), khatas: ks.map((k) => khataView(k, req.me)), requests, rows: mine, activity });
+    const activity = actViews(all, mineK, req.me);
+    sendTagged(req, res, { me: req.me, people: publicPeople(), khatas: ks.map((k) => khataView(k, req.me)), requests: requestsView(inc, out), rows: mine, activity });
   }
   catch (e) { next(e); }
 });
@@ -1336,6 +1500,8 @@ app.delete('/api/entries/:id', async (req, res, next) => {
     const row = await ownEntry(req, res);
     if (!row) return;
     await store.entries.remove(String(row._id));
+    // Parchi: doosre phones ko "yeh entry mit gayi" sirf badli cheezon (sync) mein bhi pata chale
+    await store.gone.add([{ scope: kOf(row), col: 'entries', key: String(row._id), cid: row.clientId || '' }]);
     if (hasShot(row)) await dropShot(row);
     res.json({ ok: true });
     changed('delete', row, null, req.me);

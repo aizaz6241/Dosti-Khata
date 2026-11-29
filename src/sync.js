@@ -5,27 +5,31 @@
 import { t_ } from './i18n.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
-import { api, LS } from './lib';
+import { api, API, apiHeaders, needUpdate, LS } from './lib';
 
 const ROWS = 'khata.rows';
 const QUEUE = 'khata.queue';
-const TAGS = 'khata.sync'; // server ke data ka "version" (ETag): kuch na badla ho to server poora data dobara nahi bhejta
+const CUR = 'khata.cursor'; // pichli dafa server se kab liya (har bande ka alag): agli dafa sirf us ke baad ka
 
-// GET jo "wohi hai" (304) bata sake. Wapas: null = kuch nahi badla, warna naya data.
-async function getFresh(path, tag) {
-  const res = await fetch('/api' + path, {
-    cache: 'no-store',
-    headers: { 'x-khata-token': LS.get('khata.token', ''), ...(tag ? { 'x-khata-ver': tag } : {}) }, // apna header: Cloudflare ETag badal deta hai
+// "Sirf jo badla" mangwao. since na ho = poora data.
+async function postSync(path, body) {
+  const res = await fetch(API + path, {
+    method: 'POST', cache: 'no-store',
+    headers: apiHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(body || {}),
   });
-  if (res.status === 304) return { same: true };
   const data = await res.json().catch(() => ({}));
+  if (res.status === 426) needUpdate();
   if (!res.ok) {
     const err = new Error(data.error || t_("Internet check karein, phir dobara koshish karein."));
     err.status = res.status; err.data = data;
     throw err;
   }
-  return { data, tag: res.headers.get('x-khata-ver') || '' };
+  return data;
 }
+
+import { mergeEntries, mergeMine, sameJson } from './syncMerge.js';
+export { mergeEntries, mergeMine };
 
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const keyOf = (r) => r.clientId || String(r._id);
@@ -173,27 +177,32 @@ export function useKhata({ token, me, onError, onUnauthorized, onRemote }) {
   const pullNow = useCallback(async (what = 'all') => {
     if (!LS.get('khata.token')) return false;
     const v0 = qVer.current;
-    const saved = LS.get(TAGS, {}) || {};
-    const tags = saved.me === cb.current.me ? saved : {}; // doosre bande ka version kabhi na bhejo
-    const setTag = (k, v) => { const cur = LS.get(TAGS, {}) || {}; LS.set(TAGS, { ...(cur.me === cb.current.me ? cur : {}), me: cb.current.me, [k]: v }); };
+    const saved = LS.get(CUR, {}) || {};
+    const cur = saved.me === cb.current.me ? saved : {}; // doosre bande ka waqt kabhi na bhejo
+    const setCur = (k, v) => { const c = LS.get(CUR, {}) || {}; LS.set(CUR, { ...(c.me === cb.current.me ? c : {}), me: cb.current.me, [k]: v }); };
     try {
       if (what !== 'mine') {
-        const r = await getFresh('/entries', LS.get(ROWS, null) ? tags.e : '');
+        const prevRows = LS.get(ROWS, null);
+        const prevK = LS.get('khata.khatas', null);
+        const body = prevRows && prevK && cur.e ? { since: cur.e, known: prevK.map((k) => k.id) } : {};
+        const d = await postSync('/sync', body);
         if (qVer.current !== v0) return false; // beech mein kuch server ko gaya: purana jawab chhodo, flush naya layega
-        if (!r.same) {
-          const d = r.data;
-          setRows(d.rows); LS.set(ROWS, d.rows);
-          setActivity(d.activity || []); LS.set('khata.activity', d.activity || []);
-          if (d.khatas) { setKhatas(d.khatas); LS.set('khata.khatas', d.khatas); }
-          if (d.requests) { setRequests(d.requests); LS.set('khata.requests', d.requests); }
-          setTag('e', r.tag);
-        }
+        const m = mergeEntries({ rows: prevRows || [], activity: LS.get('khata.activity', []) || [] }, d);
+        if (m.changed || !prevRows) { setRows(m.rows); LS.set(ROWS, m.rows); setActivity(m.activity); LS.set('khata.activity', m.activity); }
+        if (d.khatas && !sameJson(d.khatas, prevK)) { setKhatas(d.khatas); LS.set('khata.khatas', d.khatas); }
+        if (d.requests && !sameJson(d.requests, LS.get('khata.requests', null))) { setRequests(d.requests); LS.set('khata.requests', d.requests); }
+        setCur('e', d.cursor);
         setOnline(true);
       }
       if (what !== 'entries') {
-        const m = await getFresh('/me/data', LS.get('khata.mine', null) ? tags.m : '').catch(() => null);
-        if (!m) return what === 'mine' ? false : true;
-        if (!m.same && qVer.current === v0) { setMine(m.data); LS.set('khata.mine', m.data); setTag('m', m.tag); }
+        const prev = LS.get('khata.mine', null);
+        const d = await postSync('/me/sync', prev && cur.m ? { since: cur.m } : {}).catch(() => null);
+        if (!d) return what === 'mine' ? false : true;
+        if (qVer.current === v0) {
+          const m = mergeMine(prev || EMPTY_MINE, d);
+          if (m.changed || !prev) { setMine(m.mine); LS.set('khata.mine', m.mine); }
+          setCur('m', d.cursor);
+        }
         setOnline(true);
       }
       return true;
@@ -322,7 +331,7 @@ export function useKhata({ token, me, onError, onUnauthorized, onRemote }) {
       let ticket;
       try { ticket = (await api('/stream/ticket', { method: 'POST' })).ticket; } catch { clearTimeout(retry); retry = setTimeout(open, 8000); return; }
       if (dead) return;
-      es = new EventSource('/api/stream?s=' + encodeURIComponent(ticket));
+      es = new EventSource(API + '/stream?s=' + encodeURIComponent(ticket));
       es.addEventListener('hello', () => { setLive(true); setOnline(true); flush(); });
       es.addEventListener('mine', () => pullSoon('mine'));
       es.addEventListener('khatas', () => pullSoon('entries')); // nayi request / naya khata

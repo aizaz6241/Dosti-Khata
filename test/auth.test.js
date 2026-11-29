@@ -112,7 +112,9 @@ test('account delete: apna data mitta, token band, Google se naya account banta'
 });
 
 test('purana khaas account delete nahi hota', async () => {
-  const r = await call('/login', { body: { user: 'aizaz', pin: '6241' } });
+  // aizaz se Google jud chuka (upar wala test): ab sirf Google se login
+  assert.equal((await call('/login', { body: { user: 'aizaz', pin: '6241' } })).status, 403);
+  const r = await call('/auth/google', { body: { credential: cred({ sub: 'g1', email: 'a@x.com' }) } });
   const d = await call('/account/delete', { token: r.data.token, body: { confirm: 'DELETE' } });
   assert.equal(d.status, 400);
 });

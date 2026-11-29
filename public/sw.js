@@ -4,8 +4,19 @@ const VERSION = '__VERSION__';
 const CACHE = 'khata-' + VERSION;
 const PRECACHE = __PRECACHE__;
 
+// Naye version par sirf badli files download: /assets/ ki file ka naam us ke andar ke hisaab se banta hai
+// (hash), to jo file pehle se purane cache mein hai woh bilkul wohi hai. Usay wahin se utha lo.
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    const c = await caches.open(CACHE);
+    const need = [];
+    for (const url of PRECACHE) {
+      const old = url.startsWith('/assets/') ? await caches.match(url) : null;
+      if (old) await c.put(url, old); else need.push(url);
+    }
+    await c.addAll(need);
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(

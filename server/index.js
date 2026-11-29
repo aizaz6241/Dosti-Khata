@@ -3,7 +3,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createStore, SYNC_MAX_AGE } from './store.js';
-import { computeLedger, other, dueBefore, groupLedger } from './ledger.js';
+import { other } from './ledger.js';
+import { summaryFromRows, applyChange, BAL_V } from './balance.js';
 import { setupPush } from './push.js';
 import { snapshot, diff, shareOf } from './activity.js';
 import { createAI } from './ai.js';
@@ -879,24 +880,29 @@ async function replaceMember(k, oldId, newId) {
 
 /* ---- bana hua hisaab (balances): har khate ka hisaab save, har dafa saari entries jodni na parein ---- */
 const r2 = (n) => Math.round(Number(n) * 100) / 100;
-function ledgerSummary(k, rows) {
-  if (isGroup(k)) { const gl = groupLedger(rows, k.members); return { kind: 'group', pairs: gl.pairs, net: gl.net }; }
-  const L = computeLedger(rows, k.members);
-  const dues = new Map(); // mahina -> us mahine ka abhi tak baqi hissa
-  for (const e of L.entries) {
-    if (!(e.calc.left > 0)) continue;
-    const m = String(e.date).slice(0, 7);
-    const d = dues.get(m) || { m, from: e.calc.debtor, to: e.calc.creditor, amount: 0 };
-    d.amount = r2(d.amount + e.calc.left);
-    dues.set(m, d);
-  }
-  return { kind: 'pair', balance: L.balance, dues: [...dues.values()].sort((a, b) => a.m.localeCompare(b.m)) };
-}
+function ledgerSummary(k, rows) { return summaryFromRows(rows, k.members, isGroup(k)); }
 async function refreshBalance(k) {
   const at = Date.now(); // entries parhne se pehle ka waqt: is ke baad koi tabdeeli = purana hisaab
   const data = ledgerSummary(k, await rowsOfK(k));
   await store.balances.put(k._id, at, data);
   return data;
+}
+// Ek entry badli: save wale hisaab mein sirf woh jodo / ghatao (saari entries dobara na parho).
+// Shart: save ke baad is entry ke siwa kuch na badla ho, warna (ya purani tareekh ki entry ho to) poora dobara.
+async function updateBalance(k, action, before, after) {
+  try {
+    const t0 = Date.now();
+    const [b] = await store.balances.get([k._id]);
+    const id = String((after || before)?._id || '');
+    if (b?.data?.v === BAL_V && id) {
+      const [rows, gone] = await Promise.all([store.entries.inKhatasSince([k._id], b.at), store.gone.since([k._id], b.at)]);
+      if (rows.every((r) => String(r._id) === id) && gone.every((g) => g.key === id)) {
+        const next = applyChange(b.data, action, before, after, k.members, isGroup(k));
+        if (next && await store.balances.cas(k._id, b.at, t0, next)) return next;
+      }
+    }
+  } catch (e) { console.error('Hisaab (thora) nahi bana:', e.message); }
+  return refreshBalance(k);
 }
 // Kai khaton ka hisaab: save wala, aur agar baad mein koi entry badli / miti ho to naya bana kar
 async function balancesFor(list) {
@@ -907,7 +913,7 @@ async function balancesFor(list) {
   for (const k of list) {
     const b = byId.get(k._id);
     const changed = Math.max(lastE.get(k._id) || 0, lastG.get(k._id) || 0);
-    const ok = b && b.at >= changed && b.data?.kind === (isGroup(k) ? 'group' : 'pair');
+    const ok = b && b.at >= changed && b.data?.v === BAL_V && b.data?.kind === (isGroup(k) ? 'group' : 'pair');
     out.set(k._id, ok ? b.data : await refreshBalance(k));
   }
   return out;
@@ -1299,6 +1305,14 @@ function changeText(changes, to) {
   }
   return parts.join(', ');
 }
+// Jawab ke baad wala kaam (log, hisaab, notification): ghalti ho to server na gire, aur band hote waqt
+// (naya deploy) yeh kaam poora ho le. Pehle in mein koi ghalti poore server ko gira sakti thi.
+const pending = new Set();
+function bg(p) {
+  const t = Promise.resolve(p).catch((e) => console.error('Background:', e?.message || e)).finally(() => pending.delete(t));
+  pending.add(t);
+  return t;
+}
 async function changed(action, before, after, me) {
   let act = null;
   try { act = await logActivity(action, before, after, me); } catch (e) { console.error('Activity:', e.message); }
@@ -1309,7 +1323,7 @@ async function changed(action, before, after, me) {
   // Khate ka hisaab dobara bana kar save (notification aur reminders yahi use karte hain)
   let sum = null;
   const k = khatas.get(kOf(row));
-  if (k) try { sum = await refreshBalance(k); } catch (e) { console.error('Hisaab save nahi hua:', e.message); }
+  if (k) try { sum = await updateBalance(k, action, before, after); } catch (e) { console.error('Hisaab save nahi hua:', e.message); }
   if (action !== 'update' || act) await tellOther(after || before, action, me, act, sum);
 }
 
@@ -1470,8 +1484,11 @@ app.post('/api/sync', async (req, res, next) => {
       else goneKeys.push(String(r._id)); // ab mujhe dikhni nahi chahiye (masalan "sirf apna" ban gayi)
     }
     const activity = actViews([...actFresh, ...actNew], mineK, me).sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, ACT_LIMIT);
+    // Khaton ki list / requests na badli hon to dobara na bhejo (har 45 second wali check mein yahi sab se bari cheez thi)
+    const meta = { people: publicPeople(), khatas: ks.map((k) => khataView(k, me)), requests: requestsView(inc, out) };
+    const kv = crypto.createHash('sha1').update(JSON.stringify(meta)).digest('base64url').slice(0, 16);
     res.set('Cache-Control', 'no-store').json({
-      me, people: publicPeople(), khatas: ks.map((k) => khataView(k, me)), requests: requestsView(inc, out),
+      me, ...(req.body?.kv === kv && !full ? {} : meta), kv,
       full, fresh: full ? kids : fresh, rows, gone: goneKeys, activity, cursor: start - SYNC_LAG,
     });
   } catch (e) { next(e); }
@@ -1522,7 +1539,7 @@ app.post('/api/entries', async (req, res, next) => {
         data.khataId = dup.khataId; // purani entry par khataId na ho to waisa hi rahe
         const updated = await store.entries.update(String(dup._id), keepConfirm(dup, data));
         res.status(200).json(updated);
-        changed('update', dup, updated, req.me);
+        bg(changed('update', dup, updated, req.me));
         return;
       }
     }
@@ -1530,7 +1547,7 @@ app.post('/api/entries', async (req, res, next) => {
     if (data.type !== 'expense' && data.to === req.me) Object.assign(data, { confirmedAt: new Date().toISOString(), confirmedBy: req.me }); // lene wale ne khud likha: tasdeeq ki zaroorat nahi
     const row = await store.entries.create({ ...data, clientId, createdBy: req.me });
     res.status(201).json(isGroup(k) ? row : viewFor(row, req.me));
-    changed('create', null, row, req.me);
+    bg(changed('create', null, row, req.me));
   } catch (e) { e.status = e.status || userErr(e); next(e); }
 });
 
@@ -1582,7 +1599,7 @@ app.put('/api/entries/:id', async (req, res, next) => {
     }
     const updated = await store.entries.update(String(row._id), data);
     res.json(isGroup(k) ? updated : viewFor(updated, req.me));
-    changed('update', row, updated, req.me);
+    bg(changed('update', row, updated, req.me));
   } catch (e) { e.status = e.status || userErr(e); next(e); }
 });
 
@@ -1598,6 +1615,8 @@ app.post('/api/entries/:id/confirm', async (req, res, next) => {
     let act = null;
     try { act = await store.activity.create({ action: 'confirm', key: String(row.clientId || row._id), by: req.me, khataId: kOf(row), at: new Date(), before: snapshot(row), after: snapshot(updated), changes: [] }); } catch {}
     broadcast('change', { action: 'confirm', by: req.me, khataId: kOf(row), at: Date.now() }, idsOfRow(row));
+    const kk = khatas.get(kOf(row)); // hisaab nahi badla: sirf save wale hisaab ka waqt aage (dobara poora na banana pare)
+    if (kk) updateBalance(kk, 'update', row, updated).catch(() => {});
     const what = row.type === 'loan' ? 'qarz' : 'paise';
     push.notify(row.from, { title: `${nameOf(req.me)} ne tasdeeq ki`, body: `${rsTxt(row.amount)} ${what} mil gaye${row.note ? ` (${row.note})` : ''}. ✓`, tag: 'confirm-' + (row.clientId || row._id), url: '/' }).catch(() => {});
   } catch (e) { next(e); }
@@ -1612,7 +1631,7 @@ app.delete('/api/entries/:id', async (req, res, next) => {
     await store.gone.add([{ scope: kOf(row), col: 'entries', key: String(row._id), cid: row.clientId || '' }]);
     if (hasShot(row)) await dropShot(row);
     res.json({ ok: true });
-    changed('delete', row, null, req.me);
+    bg(changed('delete', row, null, req.me));
   } catch (e) { next(e); }
 });
 
@@ -1652,5 +1671,22 @@ store.ready
     // Server jaag raha ho to khud bhi har 5 minute check kare (GitHub wala ping backup hai)
     setInterval(() => runReminders(new Date()).catch((e) => console.error('Reminder:', e.message)), 5 * 60 * 1000);
   })
-  .then(() => app.listen(PORT, () => console.log(`Dosti Khata chal raha hai: http://localhost:${PORT} (store: ${store.kind}, screenshots: ${utapi ? 'uploadthing' : 'database'})`)))
+  .then(() => {
+    const server = app.listen(PORT, () => console.log(`Dosti Khata chal raha hai: http://localhost:${PORT} (store: ${store.kind}, screenshots: ${utapi ? 'uploadthing' : 'database'})`));
+    // Naya deploy (SIGTERM): nayi requests band, live connections band, bacha hua kaam (max 8 second) poora, phir band
+    let closing = false;
+    const stop = async (sig) => {
+      if (closing) return; closing = true;
+      console.log(`${sig}: band ho raha hai...`);
+      server.close();
+      for (const set of streams.values()) for (const r of set) try { r.end(); } catch {}
+      await Promise.race([Promise.allSettled([...pending]), new Promise((r) => setTimeout(r, 8000))]);
+      process.exit(0);
+    };
+    process.on('SIGTERM', () => stop('SIGTERM'));
+    process.on('SIGINT', () => stop('SIGINT'));
+  })
   .catch((e) => { console.error('Start nahi hua:', e.message); process.exit(1); });
+
+// Kahin koi promise bina catch reh gaya to server gire nahi, sirf log ho
+process.on('unhandledRejection', (e) => console.error('Unhandled:', e?.message || e));

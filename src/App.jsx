@@ -1,7 +1,7 @@
 import { t_ } from './i18n.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Home as HomeIcon, BookOpen, BarChart3, Plus, Receipt, ArrowUpRight, LogOut, Trash2, KeyRound, Smartphone, HandCoins, Bell, BellOff, RefreshCw, History, Mic, ArrowDownLeft, ArrowLeftRight, CalendarDays, Landmark, Users, Undo2, Grip, ListOrdered, FileDown, Target, Coins, UserRound, ShieldCheck, Link2, Download, AtSign, Pencil, Lock as LockIcon, LockOpen, CloudUpload, BadgeCheck, ChevronLeft, ChevronRight, UserPlus, Sparkles, Pin } from 'lucide-react';
+import { Home as HomeIcon, BookOpen, BarChart3, Plus, Receipt, ArrowUpRight, LogOut, Trash2, KeyRound, Smartphone, HandCoins, Bell, BellOff, RefreshCw, History, Mic, ArrowDownLeft, ArrowLeftRight, CalendarDays, Landmark, Users, Undo2, Grip, ListOrdered, FileDown, Target, Coins, UserRound, ShieldCheck, Link2, Download, AtSign, Pencil, Lock as LockIcon, LockOpen, CloudUpload, BadgeCheck, ChevronLeft, ChevronRight, UserPlus, Sparkles, Pin, MonitorSmartphone, QrCode, Share2 } from 'lucide-react';
 import { api, LS, thisMonth, haptic, nowTime, today, rs } from './lib';
 import { computeLedger, monthStats } from '../server/ledger.js';
 import { useKhata, applyQueue, applyMine, newId } from './sync';
@@ -10,6 +10,10 @@ import { MeraHome, MeraAccounts, MeraAnalytics, MeraPeople, MeraTxns, AccountDet
 import RangePicker from './mine/RangePicker';
 import { periodOf, periodLabel, shiftPeriod } from './mine/period';
 import AccountLink from './mine/AccountLink';
+import { deviceInfo } from './device';
+import { DevicesSheet, DeviceDetail, LinkDeviceQr } from './components/Devices';
+import WaSend from './components/WaSend';
+import { canPickContact, pickContact } from './whatsapp';
 import MoneyManager from './mine/MoneyManager';
 import ModeSwitch from './components/ModeSwitch';
 import { TxnForm, AccountForm, ContactForm, RatesForm } from './mine/forms';
@@ -96,6 +100,7 @@ export default function App() {
   const pushRef = useRef(null);
   const logout = useCallback(() => {
     pushRef.current?.disable?.().catch?.(() => {});
+    api('/session/logout', { method: 'POST' }).catch(() => {}); // is device ko list se hatao
     ['khata.token', 'khata.rows', 'khata.me', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.profile', 'khata.gHide', 'khata.khatas', 'khata.requests', 'khata.active', 'khata.seenK', 'khata.sync', 'khata.cursor', 'khata.coach', 'khata.coachTry'].forEach(LS.del);
     clearAppLock(); setLockOn(false); setLocked(false); setActiveKRaw(null);
     setToken(null); setMe(null); setProfile(null);
@@ -288,7 +293,11 @@ export default function App() {
   useEffect(() => {
     if (!token || !navigator.onLine) return;
     const p = token.split('.');
-    if (p.length === 3 && Number(p[1]) - Date.now() / 1000 > 60 * 86400) return;
+    if (p.length === 3) { // purana token: is phone ko Devices list mein lao
+      deviceInfo().then((device) => api('/session/start', { method: 'POST', body: { device } })).then((r) => { if (r?.token && r.token !== token) { LS.set('khata.token', r.token); setToken(r.token); } }).catch(() => {});
+      return;
+    }
+    if (p.length === 4 && Number(p[1]) - Date.now() / 1000 > 60 * 86400) return;
     api('/token', { method: 'POST' }).then((r) => { if (r?.token && r.token !== token) { LS.set('khata.token', r.token); setToken(r.token); } }).catch(() => {});
   }, [token]);
   useEffect(() => { // apna account (naam, username, Google) server se
@@ -346,7 +355,7 @@ export default function App() {
   };
   const login = async (user, pin, reset) => { // purana account: naam + PIN
     setBusy(true); setLoginErr('');
-    try { applyLogin(await api('/login', { method: 'POST', body: { user, pin } })); }
+    try { applyLogin(await api('/login', { method: 'POST', body: { user, pin, device: await deviceInfo() } })); }
     catch (e) { setLoginErr(e.message); reset(); haptic(60); }
     setBusy(false);
   };
@@ -354,13 +363,31 @@ export default function App() {
   const [gHide, setGHide] = useState(() => Date.now() - (LS.get('khata.gHide') || 0) < 3 * 864e5); // "baad mein": 3 din baad phir
   const googleLogin = async (credential) => {
     setBusy(true); setWelcomeErr('');
-    try { applyLogin(await api('/auth/google', { method: 'POST', body: { credential } })); }
+    try { applyLogin(await api('/auth/google', { method: 'POST', body: { credential, device: await deviceInfo() } })); }
     catch (e) { setWelcomeErr(e.message); }
     setBusy(false);
   };
+  // Doosre phone ke QR se isi account mein login (WhatsApp ki tarah device jodo)
+  const [linkCode, setLinkCode] = useState(() => {
+    const d = new URLSearchParams(location.search).get('d');
+    if (d) history.replaceState(null, '', '/');
+    return d || '';
+  });
+  const linkLogin = async (code) => {
+    setBusy(true); setWelcomeErr('');
+    try { applyLogin(await api('/auth/link', { method: 'POST', body: { code, device: await deviceInfo() } })); haptic([20, 30, 20]); }
+    catch (e) { setWelcomeErr(e.message); }
+    setBusy(false);
+  };
+  useEffect(() => {
+    if (!linkCode) return;
+    if (token) say(t_("Yeh phone pehle se login hai"));
+    else linkLogin(linkCode);
+    setLinkCode('');
+  }, [linkCode]);
   const guestLogin = async () => {
     setBusy(true); setWelcomeErr('');
-    try { applyLogin(await api('/auth/guest', { method: 'POST' })); }
+    try { applyLogin(await api('/auth/guest', { method: 'POST', body: { device: await deviceInfo() } })); }
     catch (e) { setWelcomeErr(e.message); }
     setBusy(false);
   };
@@ -385,7 +412,7 @@ export default function App() {
     }
     setBusy(true);
     try {
-      const r = await api('/auth/google', { method: 'POST', body: { credential } });
+      const r = await api('/auth/google', { method: 'POST', body: { credential, device: await deviceInfo() } });
       ['khata.rows', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.gHide', 'khata.khatas', 'khata.requests', 'khata.active', 'khata.seenK', 'khata.sync', 'khata.cursor', 'khata.coach', 'khata.coachTry'].forEach(LS.del);
       clearAppLock();
       applyLogin(r);
@@ -500,13 +527,17 @@ export default function App() {
     if (r.khata) { setSheet(null); await openKhata(r.khata.id); say(r.exists ? t_("Is dost ke saath khata pehle se hai") : t_("{0} ke saath khata shuru ho gaya", r.khata.other.name)); return; }
     setSheet(null); sync.pull(); say(r.again ? t_("Request pehle hi bheji hui hai") : t_("Request bhej di. @{0} qabool karega to khata shuru", r.to.username));
   };
-  const shareLink = async () => {
+  const shareLink = async (who) => {
     try {
       const r = await api('/khatas/link', { method: 'POST' });
       const text = t_("Assalam o Alaikum! Dosti Khata par mere saath hisaab rakho. Yeh link kholo aur \"Haan\" dabao:\n{0}", r.url);
-      if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
-      window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+      setSheet({ kind: 'wa', title: t_("Dost ko link bhejo"), text, phone: who?.phone || '', name: who?.name || '' });
     } catch (e) { say(e.message); }
+  };
+  // Contact list se dost chuno, phir usi ke WhatsApp par link
+  const inviteContact = async () => {
+    try { const c = await pickContact(); if (c) await shareLink(c); }
+    catch { say(t_("Contact nahi khula. Number khud likh do.")); shareLink(); }
   };
   const reqAct = async (id, act) => {
     setBusy(true);
@@ -535,10 +566,7 @@ export default function App() {
     say(r.invited ? t_("Group ban gaya. {0} doston ko dawat gayi", r.invited) : t_("Group ban gaya. Ab log bulao"));
   };
   const gcall = async (path, body, msg) => { const r = await api(path, { method: 'POST', body: body || {} }); await sync.pull(); if (msg) say(msg); return r; };
-  const shareText = async (text) => {
-    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
-    window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
-  };
+  const shareText = async (text) => { setSheet({ kind: 'wa', title: t_("WhatsApp par bhejo"), text, back: sheet }); };
   const shareGroupLink = async (ghost) => {
     try {
       const r = await api(`/groups/${group.id}/link`, { method: 'POST', body: ghost ? { ghost: ghost.id } : {} });
@@ -561,8 +589,9 @@ export default function App() {
       await sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...(m.prefs || {}), starters: true } });
     })();
   }, [sync.mine, me, token]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!token || !me) return <Welcome people={people} colors={COLORS} onLogin={login} error={loginErr} busy={busy} onGoogle={googleLogin} onGuest={guestLogin} welcomeErr={welcomeErr} />;
-  if (locked && lockOn) return <AppLockScreen name={names[me]} google={!!profile?.google} onUnlock={() => setLocked(false)} onLogout={logout} />;
+  if (!token || !me) return <Welcome people={people} colors={COLORS} onLogin={login} error={loginErr} busy={busy} onGoogle={googleLogin} onGuest={guestLogin} onLink={linkLogin} welcomeErr={welcomeErr} />;
+  if (locked && lockOn) return <AppLockScreen name={names[me]} google={!!profile?.google} onUnlock={() => setLocked(false)} onLogout={logout}
+    onGoogleReset={async (credential) => { await api('/account/verify-google', { method: 'POST', body: { credential } }); clearAppLock(); setLockOn(false); setLocked(false); setSheet({ kind: 'applock' }); say(t_("Google se tasdeeq ho gayi. Naya PIN lagao")); }} />;
   if (!data && !sync.online) return <div className="boot"><p className="boot-msg">{t_("Pehli dafa ke liye internet chahiye. Net on kar ke dobara kholo.")}</p></div>;
   if (!data) return <div className="boot"><span className="spinner" /></div>;
 
@@ -659,7 +688,7 @@ export default function App() {
   const mcommon = { mine: mera.mine, otherName: otherName || (khataList.length === 1 ? khataList[0].name : undefined), rates: mera.rates, live, onRates: () => setSheet({ kind: 'rates' }), onNewAccount: () => setSheet({ kind: 'account-edit' }), onOpenAccount: (a) => setSheet({ kind: 'account', row: a }), onAdd: (type) => setSheet({ kind: 'ptx', preset: { type } }) };
 
   const screens = mode === 'dosti' ? {
-    home: <Home data={data} {...common} onAdd={add} onOpen={open} goKhata={() => setTab('khata')}
+    home: <Home data={data} {...common} onWa={(o) => setSheet({ kind: 'wa', title: t_("WhatsApp par yaad dilao"), ...o })} onAdd={add} onOpen={open} goKhata={() => setTab('khata')}
       canInstall={!standalone && !installHidden} onInstall={install}
       onDismissInstall={() => { setInstallHidden(true); LS.set('khata.installHidden', true); }}
       onConfirm={confirm}
@@ -768,7 +797,8 @@ export default function App() {
     sheetTitle = c.name;
     sheetBody = <ContactDetail rates={mera.rates} c={c} ledger={mera.people[idOf(c)]} mine={mera.mine}
       onOpen={(t) => setSheet({ kind: 'ptx', row: mera.mine.ptx.find((x) => idOf(x) === idOf(t)) || t, back: s })}
-      onAdd={(type) => setSheet({ kind: 'ptx', preset: { type, contactId: idOf(c) }, back: s })} onEdit={() => setSheet({ kind: 'contact-edit', row: c })} />;
+      onAdd={(type) => setSheet({ kind: 'ptx', preset: { type, contactId: idOf(c) }, back: s })} onEdit={() => setSheet({ kind: 'contact-edit', row: c })}
+      onRemind={(text, phone) => setSheet({ kind: 'wa', title: t_("WhatsApp par yaad dilao"), text, phone, name: c.name, back: s })} />;
   }
   if (s?.kind === 'contact-edit') {
     sheetTitle = s.row ? t_("Banda badlo") : t_("Naya banda");
@@ -888,6 +918,22 @@ export default function App() {
   }
   if (s?.kind === 'install') { sheetTitle = t_("Phone par lagao"); sheetBody = <InstallGuide prompt={installEvt} onPrompt={install} />; }
   if (s?.kind === 'pin') { sheetTitle = t_("PIN badlo"); sheetBody = <PinForm busy={busy} onSave={changePin} />; }
+  if (s?.kind === 'wa') {
+    sheetTitle = s.title || 'WhatsApp';
+    sheetBody = <WaSend key={s.text} text={s.text} phone={s.phone || ''} name={s.name || ''} onSent={() => setSheet(s.back || null)} />;
+  }
+  if (s?.kind === 'devices') {
+    sheetTitle = t_("Devices");
+    sheetBody = <DevicesSheet onOpen={(d) => setSheet({ kind: 'device', d })} onLink={() => setSheet({ kind: 'linkdev' })} onToken={(t) => { LS.set('khata.token', t); setToken(t); }} say={say} />;
+  }
+  if (s?.kind === 'device') {
+    sheetTitle = s.d.name;
+    sheetBody = <DeviceDetail d={s.d} onBack={() => setSheet({ kind: 'devices' })} say={say} />;
+  }
+  if (s?.kind === 'linkdev') {
+    sheetTitle = t_("Naya device jodo");
+    sheetBody = <LinkDeviceQr onDone={() => { setSheet({ kind: 'devices' }); say(t_("Naya device jud gaya ✓")); haptic([20, 30, 20]); }} />;
+  }
   if (s?.kind === 'kmenu') {
     const k = s.k; const pinned = prefsBase.pins.includes(k.id);
     const even = Math.abs(k.lene) <= 0.5 && Math.abs(k.dene) <= 0.5;
@@ -961,7 +1007,7 @@ export default function App() {
   if (s?.kind === 'groupjoin') { sheetTitle = t_("Group ki dawat"); sheetBody = s.info ? <GroupJoin info={s.info} onJoin={() => joinGroup(s.code)} onOpen={(id) => { setSheet(null); openKhata(id); }} onDone={() => setSheet(null)} /> : <div className="qr-box"><span className="spinner" /></div>; }
   if (s?.kind === 'addfriend') {
     sheetTitle = t_("Dost jodo");
-    sheetBody = <AddFriendMenu onPick={(id) => (id === 'whatsapp' ? (setSheet(null), shareLink()) : setSheet({ kind: id }))} />;
+    sheetBody = <AddFriendMenu canContact={canPickContact()} onPick={(id) => (id === 'whatsapp' ? shareLink() : id === 'contact' ? inviteContact() : setSheet({ kind: id }))} />;
   }
   if (s?.kind === 'myqr') { sheetTitle = t_("Mera QR"); sheetBody = <MyQr name={names[me]} onScanInstead={() => setSheet({ kind: 'scan' })} />; }
   if (s?.kind === 'scan') { sheetTitle = t_("QR scan karo"); sheetBody = <QrScan onCode={openCode} />; }
@@ -1026,6 +1072,20 @@ export default function App() {
     sheetTitle = t_("Mera account");
     sheetBody = (
       <div className="settings">
+        <div className="pro-card">
+          <span className="pro-av">{names[me][0]}</span>
+          <div className="pro-t">
+            <button className="pro-name" onClick={() => profile && !profile.member && setSheet({ kind: 'myname' })} disabled={!profile || profile.member}>
+              <strong>{names[me]}</strong>{profile && !profile.member && <Pencil size={14} />}
+            </button>
+            {profile?.username && <small>@{profile.username}</small>}
+            {profile?.email && <small>{profile.email}</small>}
+          </div>
+          <div className="pro-btns">
+            <button onClick={() => setSheet({ kind: 'myqr', back: { kind: 'settings' } })}><QrCode size={18} /><span>{t_("Mera QR")}</span></button>
+            <button onClick={() => say(t_("Profile share jald aa raha hai"))}><Share2 size={18} /><span>{t_("Share")}</span></button>
+          </div>
+        </div>
         <div className="set-appear">
           <span className="set-lbl">{t_("Rang (theme)")}</span>
           <div className="seg three">
@@ -1036,15 +1096,10 @@ export default function App() {
             {[['en', t_("English")], ['ur', 'اردو'], ['ru', t_("Roman Urdu")]].map(([id, l]) => <button key={id} type="button" className={'seg-opt plain' + (getLang() === id ? ' on' : '')} onClick={() => setLang(id)}>{l}</button>)}
           </div>
         </div>
-        <div className="me-card" style={{ '--c': myColor }}>
-          <span className="who-av">{names[me][0]}</span>
-          <div><strong>{names[me]}</strong><small>{profile?.username ? '@' + profile.username : t_("Aap ka apna account")}{profile?.email ? ' · ' + profile.email : ''}</small></div>
-        </div>
         {profile && !profile.google
           ? <button className="set-row accent" onClick={() => setSheet({ kind: 'glink' })}><CloudUpload size={18} /><span className="set-text">{t_("Google se jodo")}<small>{t_("Data mehfooz: app delete ho ya phone badle, sab wapis mil jayega")}</small></span></button>
           : profile && <div className="set-row static"><BadgeCheck size={18} /><span className="set-text">{t_("Google juda hua hai")}<small>{profile.email}</small></span></div>}
         <button className="set-row" onClick={() => setSheet({ kind: 'username' })}><AtSign size={18} /><span className="set-text">{t_("Username badlo")}<small>{profile?.username ? '@' + profile.username : ''}{' '}{t_("· Dost isi se aap ko dhoondenge")}</small></span></button>
-        {profile && !profile.member && <button className="set-row" onClick={() => setSheet({ kind: 'myname' })}><Pencil size={18} />{' '}{t_("Naam badlo")}</button>}
         {lockOn
           ? <>
             <button className="set-row" onClick={() => setSheet({ kind: 'applock' })}><LockIcon size={18} />{' '}{t_("App lock PIN badlo")}</button>
@@ -1056,8 +1111,7 @@ export default function App() {
           <span className="set-text">{pushState.on ? t_("Notifications band karo") : t_("Notifications on karo")}<small>{pushState.on ? t_("Is phone par aa rahi hain. Android par alag awaaz: Settings > Apps > Dosti Khata > Notifications") : t_("Nayi entry, raat 10 baje, aur mahine ki 1 se 5 tareekh ki yaad-dihani")}</small></span>
         </button>
         {pushState.on && <button className="set-row" onClick={async () => { const n = await pushState.test(); say(n ? t_("Test notification bheji") : t_("Notification nahi gayi")); }}><Bell size={18} />{' '}{t_("Test notification bhejo")}</button>}
-        {profile?.legacy && <button className="set-row" onClick={() => setSheet({ kind: 'pin' })}><KeyRound size={18} />{' '}{t_("Purana login PIN badlo")}</button>}
-        {!profile?.guest && <button className="set-row" onClick={() => setSheet({ kind: 'logoutall' })}><ShieldCheck size={18} /><span className="set-text">{t_("Baqi sab phones se log out")}<small>{t_("Phone gum ho gaya ya shak hai? Sirf yeh phone khula rahega")}</small></span></button>}
+        <button className="set-row" onClick={() => setSheet({ kind: 'devices' })}><MonitorSmartphone size={18} /><span className="set-text">{t_("Devices")}<small>{t_("Is account par kaun kaun se phone / computer: jodo, dekho, log out karo")}</small></span></button>
         <button className="set-row" onClick={() => setSheet({ kind: 'backup' })}><ShieldCheck size={18} />{' '}{t_("Backup (phone mein save / wapas lao)")}</button>
         {!standalone && <button className="set-row" onClick={install}><Smartphone size={18} /> {installEvt ? t_("App install karo") : t_("Phone par app lagao")}</button>}
         <button className="set-row" onClick={() => { sync.flush(); say(t_("Sync ho raha hai")); }}><RefreshCw size={18} />{' '}{t_("Abhi sync karo")}</button>

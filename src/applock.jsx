@@ -1,5 +1,6 @@
 // App lock: PIN sirf is phone par (server par nahi). Har phone ka apna PIN.
 import { t_ } from './i18n.js';
+import { GoogleButton } from './google';
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Delete } from 'lucide-react';
@@ -41,7 +42,8 @@ export function Keypad({ onKey }) {
 }
 
 // App kholte waqt PIN maango
-export function AppLockScreen({ name, google, onUnlock, onLogout }) {
+export function AppLockScreen({ name, google, onUnlock, onLogout, onGoogleReset }) {
+  const [gErr, setGErr] = useState('');
   const [pin, setPin] = useState('');
   const [err, setErr] = useState('');
   const [fails, setFails] = useState(0);
@@ -69,11 +71,14 @@ export function AppLockScreen({ name, google, onUnlock, onLogout }) {
           <img src="/icons/icon-192.png" alt="" className="lock-logo" />
           <h1>{t_("PIN bhool gaye?")}</h1>
           {google
-            ? <p>{t_("Log out karo, phir Google se dobara login karo. Sara data wapis aa jayega, phir naya PIN lagao.")}</p>
+            ? <p>{t_("Apne Google se tasdeeq karo: lock hat jayega aur naya PIN laga sakoge. Data wahin rahega.")}</p>
             : <p className="warn-text">{t_("Aap ka account Google se juda nahi. Log out kiya to yeh data wapis nahi milega.")}</p>}
         </div>
         <div className="welcome-actions">
-          <button className={'btn wide ' + (google ? 'primary' : 'danger sure')} onClick={onLogout}>{google ? t_("Log out karo") : t_("Phir bhi log out karo")}</button>
+          {google && onGoogleReset && <GoogleButton text="continue_with" onCredential={async (c) => { setGErr(''); try { await onGoogleReset(c); } catch (e) { setGErr(e.message); } }} />}
+          {gErr && <p className="err">{gErr}</p>}
+          {google && <p className="hint">{t_("Ya log out kar ke Google se dobara login karo.")}</p>}
+          <button className={'btn wide ' + (google ? 'ghost' : 'danger sure')} onClick={onLogout}>{google ? t_("Log out karo") : t_("Phir bhi log out karo")}</button>
           <button className="btn wide ghost" onClick={() => setForgot(false)}>{t_("Wapis")}</button>
         </div>
       </div>

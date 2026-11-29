@@ -175,6 +175,11 @@ function mongoStore(uri) {
     { timestamps: true }
   ).index({ to: 1, status: 1 }).index({ from: 1, status: 1 }));
   const Meta = mongoose.models.Meta || mongoose.model('Meta', new mongoose.Schema({ _id: String, value: mongoose.Schema.Types.Mixed }));
+  // Har login = ek device (session). Hataya to doc mita do.
+  const Session = mongoose.models.Session || mongoose.model('Session', new mongoose.Schema(
+    { _id: String, user: { type: String, index: true } },
+    { strict: false, minimize: false, versionKey: false }
+  ));
   // scope: khata id (entries) ya "o:<owner>" (Mera Hisaab). Purani parchi khud mit jati hai (TTL).
   const Gone = mongoose.models.Gone || mongoose.model('Gone', new mongoose.Schema(
     { scope: String, col: String, key: String, cid: String, at: Date },
@@ -303,6 +308,7 @@ function mongoStore(uri) {
     users: repo(User),
     files: repo(File),
     meta: repo(Meta),
+    sessions: repo(Session),
     activity: {
       ...repo(Activity),
       recent: async (n) => Activity.find().sort({ at: -1 }).limit(n).lean(),
@@ -430,6 +436,7 @@ export function createStore() {
     files: plain(fileRepo(path.join(dir, 'files.json'), null)),
     subs: (() => { const r = plain(fileRepo(path.join(dir, 'subs.json'), null)); return { ...r, users: async () => [...new Set((await r.all()).map((x) => x.user))] }; })(),
     meta: plain(fileRepo(path.join(dir, 'meta.json'), null, true)),
+    sessions: plain(fileRepo(path.join(dir, 'sessions.json'), null, true)),
     accounts: flexF('accounts', MONEY.accounts),
     ptx: flexF('ptx', MONEY.ptx),
     contacts: flexF('contacts'),

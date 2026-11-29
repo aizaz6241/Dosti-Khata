@@ -2,18 +2,18 @@
 import { t_ } from '../i18n.js';
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ScanLine, QrCode, AtSign, MessageCircle, Link2, Users, RefreshCw, Camera } from 'lucide-react';
+import { ScanLine, QrCode, AtSign, MessageCircle, Link2, Users, RefreshCw, Camera, Contact } from 'lucide-react';
 import { api } from '../lib';
 
-export function AddFriendMenu({ onPick }) {
+export function AddFriendMenu({ onPick, canContact }) {
   const items = [
     ['scan', t_("QR scan karo"), t_("Dost saamne hai? Us ka QR scan karo, khata foran shuru"), ScanLine, 'm-in'],
-    ['myqr', t_("Mera QR dikhao"), t_("Dost aap ka QR scan kare"), QrCode, 'm-mv'],
     ['byuser', t_("Username se"), t_("Dost ka @username likho, use request jayegi"), AtSign, 'm-mv2'],
+    canContact && ['contact', t_("Contact list se chuno"), t_("Phone ke contacts se dost chuno, usi ke WhatsApp par link jayega"), Contact, 'm-mv'],
     ['whatsapp', t_("WhatsApp par link bhejo"), t_("Dost link khole aur \"Haan\" dabaye"), MessageCircle, 'm-in'],
     ['paste', t_("Link ya code daalo"), t_("Kisi ne link bheja hai? Yahan daalo"), Link2, 'm-gray'],
     ['newgroup', t_("Group khata banao"), t_("Trip, flat, office: kai log, sab ka alag hisaab"), Users, 'm-loan'],
-  ];
+  ].filter(Boolean);
   return (
     <div className="chooser">
       {items.map(([id, l, d, I, c], i) => (
@@ -31,8 +31,9 @@ export function codeFrom(text) {
   const t = String(text || '').trim();
   try {
     const u = new URL(t);
-    return u.searchParams.get('q') || u.searchParams.get('k') || '';
+    return u.searchParams.get('q') || u.searchParams.get('k') || u.searchParams.get('d') || '';
   } catch { /* seedha code */ }
+  if (/^d\.[A-Za-z0-9_-]{20,40}$/.test(t)) return t; // naya device jodne ka QR
   return /^[qljc]\.[A-Za-z0-9_-]{1,80}\.\d{10}\.[a-f0-9]{32}$/.test(t) ? t : '';
 }
 
@@ -74,7 +75,7 @@ export function MyQr({ name, onScanInstead }) {
 }
 
 // Camera se QR scan
-export function QrScan({ onCode }) {
+export function QrScan({ onCode, hint }) {
   const video = useRef(null);
   const [err, setErr] = useState('');
   const done = useRef(false);
@@ -99,7 +100,7 @@ export function QrScan({ onCode }) {
     <div className="qr-box">
       <div className="scan-wrap">
         <video ref={video} playsInline muted />
-        {!err && <span className="scan-hint"><Camera size={14} />{' '}{t_("Dost ka QR camera ke saamne rakho")}</span>}
+        {!err && <span className="scan-hint"><Camera size={14} />{' '}{hint || t_("Dost ka QR camera ke saamne rakho")}</span>}
       </div>
       {err && <p className="err">{err}</p>}
     </div>

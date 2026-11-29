@@ -59,7 +59,13 @@ export function hookRoutes(app, store, { users, onMine, notify, prod }) {
     const key = h.startsWith('Bearer ') ? h.slice(7).trim() : '';
     if (!/^dk_[a-f0-9]{48}$/.test(key)) { fail(res, 401, 'invalid key'); return null; }
     const hk = sha(key);
-    for (const id of users) {
+    // Pehle seedha key ke nishan se (har bande ke liye, tez); purani keys ke liye fehrist mein dhoondo
+    const ix = (await store.meta.get('hookkey:' + hk))?.value;
+    if (ix?.me) {
+      const v = (await store.meta.get(metaKey(ix.me)))?.value;
+      if (v?.hash === hk) return { me: ix.me, hook: v };
+    }
+    for (const id of (typeof users === 'function' ? users() : users)) {
       const m = await store.meta.get(metaKey(id));
       const v = m?.value;
       if (v?.hash && v.hash.length === hk.length && crypto.timingSafeEqual(Buffer.from(v.hash), Buffer.from(hk))) return { me: id, hook: v };
@@ -196,11 +202,14 @@ export function hookAdminRoutes(app, store) {
       const old = await store.meta.get(metaKey(req.me));
       const value = { hash: sha(key), accountId, createdAt: new Date().toISOString(), hint: key.slice(-4), count: old?.value?.count || 0, reversals: old?.value?.reversals || 0 };
       if (old) await store.meta.update(metaKey(req.me), { value }); else await store.meta.create({ _id: metaKey(req.me), value });
+      // Key ka nishan → bande ki id (payout aaye to seedha mil jaye); purani key ka nishan mitao
+      if (old?.value?.hash) await store.meta.remove('hookkey:' + old.value.hash).catch(() => {});
+      await store.meta.create({ _id: 'hookkey:' + value.hash, value: { me: req.me } }).catch(() => store.meta.update('hookkey:' + value.hash, { value: { me: req.me } }));
       res.json({ key, accountId, hint: value.hint }); // key sirf abhi dikhegi
     } catch (e) { next(e); }
   });
   app.delete('/api/me/hook', async (req, res, next) => {
-    try { const old = await store.meta.get(metaKey(req.me)); if (old) await store.meta.remove(metaKey(req.me)); res.json({ ok: true }); }
+    try { const old = await store.meta.get(metaKey(req.me)); if (old) { await store.meta.remove(metaKey(req.me)); if (old.value?.hash) await store.meta.remove('hookkey:' + old.value.hash).catch(() => {}); } res.json({ ok: true }); }
     catch (e) { next(e); }
   });
 }

@@ -554,7 +554,7 @@ app.all('/api/cron/tick', async (req, res, next) => {
 });
 
 // Business payout (bahar ke software se, sirf secret key ke saath)
-hookRoutes(app, store, { users: IDS, prod: PROD, onMine: (me) => broadcast('mine', { at: Date.now() }, me), notify: (...a) => push.notify(...a) });
+hookRoutes(app, store, { users: () => [...IDS, ...payoutAllow], prod: PROD, onMine: (me) => broadcast('mine', { at: Date.now() }, me), notify: (...a) => push.notify(...a) });
 
 // Is ke baad har cheez ke liye login zaroori
 app.use('/api', async (req, res, next) => {
@@ -711,6 +711,8 @@ app.post('/api/account/delete', async (req, res, next) => {
     const u = users.get(id);
     await Promise.all(['accounts', 'ptx', 'contacts', 'prefs', 'links'].map((c) => store[c].removeWhere({ owner: id })));
     await Promise.all([store.subs.removeWhere({ user: id }), store.invites.removeWhere({ from: id }), store.invites.removeWhere({ to: id })]);
+    const hk = (await store.meta.get('hook:' + id).catch(() => null))?.value?.hash;
+    if (hk) await store.meta.remove('hookkey:' + hk).catch(() => {});
     await store.meta.remove('hook:' + id).catch(() => {});
     await sessions.removeAll(id);
     const updated = await store.users.wipe(id,

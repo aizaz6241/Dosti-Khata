@@ -32,6 +32,9 @@ test('Business payout: sirf ijazat wale; Aizaz username se option deta hai', asy
   assert.equal((await call('/me/hook', { token: F.token, body: { accountId: 'x' } })).status, 403); // key nahi bana sakta
   assert.equal((await call('/payout-access', { token: F.token })).status, 403); // sirf maalik
   await call('/account/username', { token: F.token, body: { username: 'paydost' } });
+  const sr = await call('/payout-access/search?q=payd', { token: A.token });
+  assert.ok(sr.data.list.some((u) => u.username === 'paydost')); // likhte hi naam
+  assert.equal((await call('/payout-access/search?q=payd', { token: F.token })).status, 403);
   const g = await call('/payout-access', { token: A.token, body: { username: '@paydost' } });
   assert.equal(g.status, 200);
   assert.equal((await call('/account', { token: F.token })).data.payout, true);

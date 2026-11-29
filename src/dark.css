@@ -180,6 +180,8 @@
 :root[data-theme="dark"] .lg-back .p-side b { color: hsl(154 71% 64%); }
 :root[data-theme="dark"] .lg-borrow .p-side b { color: hsl(17 84% 64%); }
 :root[data-theme="dark"] .lg-paid .p-side b { color: hsl(185 25% 76%); }
+:root[data-theme="dark"] .pa-pick { border-color: hsl(225 42% 22%); }
+:root[data-theme="dark"] .pa-give { color: hsl(234 53% 66%); }
 
 :root[data-theme="dark"] .chip.ghost.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 :root[data-theme="dark"] .hero .btn.light { background: rgba(255, 255, 255, 0.94); color: #0F3D33; }

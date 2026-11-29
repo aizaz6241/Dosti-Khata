@@ -79,13 +79,22 @@ function PayoutAccess({ say }) {
   const [list, setList] = useState(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sug, setSug] = useState([]);
+  // Likhte hi milte julte log (pehle apne khaton wale dost)
+  useEffect(() => {
+    const q = name.trim().replace(/^@/, '');
+    if (!q) { setSug([]); return undefined; }
+    const t = setTimeout(() => { api('/payout-access/search?q=' + encodeURIComponent(q)).then((r) => setSug(r.list || [])).catch(() => setSug([])); }, 220);
+    return () => clearTimeout(t);
+  }, [name]);
   const load = () => api('/payout-access').then((r) => setList(r.list)).catch(() => setList([]));
   useEffect(() => { load(); }, []);
-  const add = async (e) => {
-    e.preventDefault();
-    if (!name.trim()) return;
+  const add = async (e, uname) => {
+    e?.preventDefault?.();
+    const un = uname || name;
+    if (!un.trim()) return;
     setBusy(true);
-    try { const r = await api('/payout-access', { method: 'POST', body: { username: name } }); setName(''); say(t_("{0} ko Business payout ka option mil gaya", r.user.name)); await load(); }
+    try { const r = await api('/payout-access', { method: 'POST', body: { username: un } }); setName(''); setSug([]); say(t_("{0} ko Business payout ka option mil gaya", r.user.name)); await load(); }
     catch (err) { say(err.message); }
     setBusy(false);
   };
@@ -98,11 +107,22 @@ function PayoutAccess({ say }) {
         <input className="text-field" placeholder={t_("@username")} value={name} onChange={(e) => setName(e.target.value)} autoCapitalize="none" autoComplete="off" maxLength={24} />
         <button className="btn primary" disabled={busy || !name.trim()}><UserPlus size={17} />{' '}{t_("Do")}</button>
       </form>
+      {sug.length > 0 && (
+        <div className="pa-sug">
+          {sug.map((u) => (
+            <button key={u.id} type="button" className="pa-item pa-pick" disabled={busy} onClick={() => add(null, u.username)}>
+              <span className="who-av sm" style={{ '--c': '#3442B8' }}>{(u.name || '?')[0]}</span>
+              <span className="pa-t"><b>{u.name}</b><small>@{u.username}{u.friend ? ' · ' + t_("Khate wala dost") : ''}</small></span>
+              <span className="pa-give"><UserPlus size={15} />{' '}{t_("Do")}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {list && list.length > 0 && (
         <div className="pa-list">
           {list.map((u) => (
             <div key={u.id} className="pa-item">
-              <span className="who-av sm">{(u.name || '?')[0]}</span>
+              <span className="who-av sm" style={{ '--c': '#3442B8' }}>{(u.name || '?')[0]}</span>
               <span className="pa-t"><b>{u.name}</b><small>{u.username ? '@' + u.username : ''}</small></span>
               <button type="button" className="btn ghost sm" onClick={() => del(u)} aria-label={t_("Hatao")}><X size={16} /></button>
             </div>

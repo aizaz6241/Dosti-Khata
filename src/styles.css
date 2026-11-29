@@ -1592,3 +1592,6 @@ html[data-lang="ur"] small, html[data-lang="ur"] .muted { line-height: 1.55; }
 .pa-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
 .pa-t { flex: 1; display: grid; }
 .pa-t small { color: var(--muted); font-size: 12px; }
+.pa-sug { display: grid; gap: 6px; margin-top: -2px; }
+.pa-pick { width: 100%; text-align: left; color: var(--ink); border-color: #C9D4F5; background: linear-gradient(90deg, rgba(52, 66, 184, .05), transparent), var(--surface); }
+.pa-give { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 700; color: #3442B8; flex: none; }

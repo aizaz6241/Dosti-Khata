@@ -1199,6 +1199,29 @@ const ownerOnly = (req, res, next) => (req.me === OWNER ? next() : res.status(40
 app.get('/api/payout-access', ownerOnly, (req, res) => {
   res.set('Cache-Control', 'no-store').json({ list: [...payoutAllow].map((id) => { const u = users.get(id); return { id, name: u?.name || '?', username: u?.username || null }; }) });
 });
+// Likhte hi naam aate jayen: pehle apne khaton wale dost, phir (2+ harf par) baqi usernames
+app.get('/api/payout-access/search', ownerOnly, (req, res) => {
+  const q = normUser(req.query.q).slice(0, 24);
+  if (!q) return res.json({ list: [] });
+  const skip = (id) => id === req.me || canPayout(id) || users.get(id)?.deleted;
+  const pick = (u, friend) => ({ id: u._id, name: u.name || '?', username: u.username || null, friend });
+  const hit = (u) => (u.username || '').startsWith(q) || String(u.name || '').toLowerCase().split(/\s+/).some((w) => w.startsWith(q));
+  const out = [];
+  const seen = new Set();
+  for (const k of khatas.of(req.me)) for (const m of k.members || []) {
+    const u = users.get(m);
+    if (!u || seen.has(m) || skip(m) || !u.username || !hit(u)) continue;
+    seen.add(m); out.push(pick(u, true));
+  }
+  if (q.length >= 2) {
+    for (const [name, id] of users.byName) {
+      if (out.length >= 8) break;
+      if (!name.startsWith(q) || seen.has(id) || skip(id)) continue;
+      seen.add(id); out.push(pick(users.get(id), false));
+    }
+  }
+  res.set('Cache-Control', 'no-store').json({ list: out.slice(0, 8) });
+});
 app.post('/api/payout-access', ownerOnly, async (req, res, next) => {
   try {
     const u = byUsername(normUser(req.body?.username));

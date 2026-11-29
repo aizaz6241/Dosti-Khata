@@ -2,18 +2,18 @@
 import { t_ } from '../i18n.js';
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ScanLine, QrCode, AtSign, MessageCircle, Link2, Users, RefreshCw, Camera } from 'lucide-react';
+import { ScanLine, QrCode, AtSign, MessageCircle, Link2, Users, RefreshCw, Camera, Contact } from 'lucide-react';
 import { api } from '../lib';
 
-export function AddFriendMenu({ onPick }) {
+export function AddFriendMenu({ onPick, canContact }) {
   const items = [
     ['scan', t_("QR scan karo"), t_("Dost saamne hai? Us ka QR scan karo, khata foran shuru"), ScanLine, 'm-in'],
-    ['myqr', t_("Mera QR dikhao"), t_("Dost aap ka QR scan kare"), QrCode, 'm-mv'],
     ['byuser', t_("Username se"), t_("Dost ka @username likho, use request jayegi"), AtSign, 'm-mv2'],
+    canContact && ['contact', t_("Contact list se chuno"), t_("Phone ke contacts se dost chuno, usi ke WhatsApp par link jayega"), Contact, 'm-mv'],
     ['whatsapp', t_("WhatsApp par link bhejo"), t_("Dost link khole aur \"Haan\" dabaye"), MessageCircle, 'm-in'],
     ['paste', t_("Link ya code daalo"), t_("Kisi ne link bheja hai? Yahan daalo"), Link2, 'm-gray'],
     ['newgroup', t_("Group khata banao"), t_("Trip, flat, office: kai log, sab ka alag hisaab"), Users, 'm-loan'],
-  ];
+  ].filter(Boolean);
   return (
     <div className="chooser">
       {items.map(([id, l, d, I, c], i) => (

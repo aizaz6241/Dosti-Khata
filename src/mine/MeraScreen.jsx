@@ -770,47 +770,79 @@ export function AccountDetail({ a, balance, mine, allTx, rates, otherName, onOpe
 }
 
 /* ---------------- Banda ---------------- */
-export function ContactDetail({ c, ledger, mine, rates = {}, onOpen, onAdd, onEdit }) {
+// Har len-den ka rang aur matlab (aasaan alfaaz mein, +/− ki jagah)
+const LEDGER_LOOK = {
+  lend: { cls: 'lg-lend', Icon: ArrowUpRight }, got_back: { cls: 'lg-back', Icon: ArrowDownLeft },
+  borrow: { cls: 'lg-borrow', Icon: ArrowDownLeft }, paid_back: { cls: 'lg-paid', Icon: ArrowUpRight },
+};
+const runText = (v, cur) => (Math.abs(v) < 0.005 ? t_("Barabar") : v > 0 ? t_("{0} lene", money(v, cur)) : t_("{0} dene", money(-v, cur)));
+
+export function ContactDetail({ c, ledger, mine, rates = {}, onOpen, onAdd, onEdit, onRemind }) {
   const bal = Object.entries(ledger?.balance || {});
   const hist = [...(ledger?.history || [])].reverse();
-  const remind = () => {
-    const [cur, v] = bal.find(([, x]) => x > 0) || [];
-    if (!v) return;
-    const text = t_("Assalam o Alaikum {0}! Mere hisaab se aap ne {1} wapas dene hain. Jab aasani ho, bhej dijiye. Shukriya!", c.name, money(v, cur));
-    const phone = String(c.phone || '').replace(/\D/g, '').replace(/^0/, '92');
-    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank');
-  };
+  const tot = useMemo(() => {
+    const r = { lend: 0, got_back: 0, borrow: 0, paid_back: 0 };
+    for (const h of ledger?.history || []) if (h.currency === 'PKR' || !h.currency) r[h.type] = (r[h.type] || 0) + Math.abs(h.delta);
+    return r;
+  }, [ledger]);
+  const owe = bal.find(([, x]) => x > 0);
   return (
-    <div className="detail">
-      <div className="detail-top">
-        <span className="who-av" style={{ '--c': '#5B6BD8', width: 54, height: 54, fontSize: 22 }}>{c.name[0]}</span>
-        <div>
-          <p className="detail-title big">{c.name}</p>
-          {bal.length === 0 ? <p className="detail-date">{t_("Hisaab barabar hai")}</p> : bal.map(([cur, v]) => (
-            <p key={cur} className={'contact-bal ' + (v > 0 ? 'pos' : 'neg')}>{v > 0 ? t_("Aap ko {0} wapas dene hain", money(v, cur)) : t_("Aap ne {0} wapas dene hain", money(-v, cur))}
-              {cur !== 'PKR' && toPKR(v, cur, rates) != null && <small className="conv">≈ {money(Math.abs(toPKR(v, cur, rates)))}{' '}{t_("aaj ke rate par (1")}{' '}{cur} = {money(rates[cur])})</small>}</p>
+    <div className="detail person">
+      <section className={'p-hero' + (owe ? ' pos' : bal.length ? ' neg' : '')}>
+        <span className="p-av">{c.name[0]}</span>
+        <div className="p-hero-t">
+          <b>{c.name}</b>
+          {c.phone ? <small>{c.phone}</small> : null}
+        </div>
+        <div className="p-bal">
+          {bal.length === 0 ? <><span>{t_("Hisaab")}</span><b>{t_("Barabar")}</b></> : bal.map(([cur, v]) => (
+            <div key={cur}>
+              <span>{v > 0 ? t_("Aap ko milne hain") : t_("Aap ne dene hain")}</span>
+              <b>{money(Math.abs(v), cur)}</b>
+              {cur !== 'PKR' && toPKR(v, cur, rates) != null && <small>≈ {money(Math.abs(toPKR(v, cur, rates)))}</small>}
+            </div>
           ))}
         </div>
+      </section>
+
+      {owe && onRemind && (
+        <button className="p-remind" onClick={() => onRemind(t_("Assalam o Alaikum {0},\nChhoti si yaad-dihani: mere hisaab se aap ki taraf {1} baqi hain.\nJab aasani ho, bhej dijiye. Shukriya!", c.name, money(owe[1], owe[0])), c.phone || '')}>
+          <MessageCircle size={18} /><span><b>{t_("WhatsApp par yaad dilao")}</b><small>{c.phone ? c.phone : t_("Number nahi: bhejte waqt contact se chun lena")}</small></span><ChevronRight size={18} />
+        </button>
+      )}
+
+      <div className="p-actions">
+        {[['lend', t_("Qarz diya"), ArrowUpRight, 'lg-lend'], ['got_back', t_("Wapas mila"), ArrowDownLeft, 'lg-back'], ['borrow', t_("Qarz liya"), ArrowDownLeft, 'lg-borrow'], ['paid_back', t_("Wapas diya"), ArrowUpRight, 'lg-paid']].map(([t, l, I, cls]) => (
+          <button key={t} className={cls} onClick={() => onAdd(t)}><span><I size={18} /></span>{l}</button>
+        ))}
       </div>
-      <div className="btn-row">
-        <button className="btn ghost" onClick={() => onAdd('lend')}>{t_("Qarz diya")}</button>
-        <button className="btn ghost" onClick={() => onAdd('got_back')}>{t_("Wapas mila")}</button>
-        <button className="btn ghost" onClick={() => onAdd('borrow')}>{t_("Qarz liya")}</button>
-        <button className="btn ghost" onClick={() => onAdd('paid_back')}>{t_("Wapas diya")}</button>
-      </div>
-      {bal.some(([, v]) => v > 0) && <button className="hero-link dark" onClick={remind}><MessageCircle size={15} />{' '}{t_("WhatsApp par yaad dilao")}</button>}
+
+      {(tot.lend > 0 || tot.borrow > 0) && (
+        <div className="p-stats">
+          {tot.lend > 0 && <div><span>{t_("Kul diya")}</span><b>{money(tot.lend)}</b><small>{t_("Wapas mila {0}", money(tot.got_back))}</small></div>}
+          {tot.borrow > 0 && <div><span>{t_("Kul liya")}</span><b>{money(tot.borrow)}</b><small>{t_("Wapas diya {0}", money(tot.paid_back))}</small></div>}
+        </div>
+      )}
+
+      <h3 className="p-h">{t_("Len-den ki history")}</h3>
       {hist.length === 0 ? <p className="muted center">{t_("Abhi koi len-den nahi.")}</p> : (
-        <div className="ledger">
-          <div className="ledger-head"><span>{t_("Tareekh")}</span><span>{t_("Kya hua")}</span><span>{t_("Raqam")}</span><span>{t_("Baqi")}</span></div>
-          {hist.map((h) => (
-            <button key={idOf(h)} className="ledger-row" onClick={() => onOpen(h)}>
-              <span>{shortDay(h.date)}</span>
-              <span>{TYPES[h.type].label}{!h.accountId ? <small>{t_("Purana")}</small> : null}{h.note ? <small>{h.note}</small> : null}</span>
-              <span className={h.delta > 0 ? 'pos' : 'neg'}>{h.delta > 0 ? '+' : '−'}{money(Math.abs(h.delta), h.currency).replace('Rs ', '')}</span>
-              <span>{money(h.running, h.currency).replace('Rs ', '')}</span>
-            </button>
-          ))}
-          <p className="hint">{t_("+ matlab")}{' '}{c.name}{' '}{t_("par aap ke paise barhe, − matlab ghate. \"Baqi\" us din ke baad ka hisaab.")}</p>
+        <div className="p-timeline">
+          {hist.map((h, i) => {
+            const L = LEDGER_LOOK[h.type] || LEDGER_LOOK.lend;
+            return (
+              <motion.button key={idOf(h)} className={'p-row ' + L.cls} onClick={() => onOpen(h)} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 10) * 0.025 }}>
+                <span className="p-dot"><L.Icon size={16} /></span>
+                <span className="p-main">
+                  <b>{TYPES[h.type].label}{!h.accountId ? <em className="p-tag">{t_("Purana")}</em> : null}</b>
+                  <small>{shortDay(h.date)}{h.note ? ' · ' + h.note : ''}</small>
+                </span>
+                <span className="p-side">
+                  <b>{money(Math.abs(h.delta), h.currency)}</b>
+                  <small>{t_("Hisaab: {0}", runText(h.running, h.currency))}</small>
+                </span>
+              </motion.button>
+            );
+          })}
         </div>
       )}
       <button className="btn ghost wide" onClick={onEdit}>{t_("Naam / phone badlo")}</button>

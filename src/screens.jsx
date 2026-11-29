@@ -74,7 +74,7 @@ export function Lock({ people, colors, onLogin, error, busy, onBack }) {
 }
 
 /* ---------------- Home ---------------- */
-export function Home({ data, me, otherId, names, colors, newKeys, onAdd, onOpen, goKhata, canInstall, onInstall, onDismissInstall, canNotify, onNotify, onConfirm }) {
+export function Home({ data, me, otherId, names, colors, newKeys, onAdd, onOpen, goKhata, canInstall, onInstall, onDismissInstall, canNotify, onNotify, onConfirm, onWa }) {
   const [notifyHidden, setNotifyHidden] = useState(false);
   const { balance } = data;
   const stats = data.homeStats;
@@ -88,7 +88,8 @@ export function Home({ data, me, otherId, names, colors, newKeys, onAdd, onOpen,
   const sentence = balance.amount === 0 ? t_("Hisaab bilkul barabar hai") : owedToMe ? t_("{0} ne aap ko dene hain", other) : t_("Aap ne {0} ko dene hain", other);
 
   const wa = () => {
-    const text = t_("Assalam o Alaikum {0}! Dosti Khata ke hisaab se aap ne mujhe {1} dene hain. {2}", other, rs(balance.amount), location.origin);
+    const text = t_("Assalam o Alaikum {0},\nDosti Khata ke hisaab se aap ki taraf {1} baqi hain.\nTafseel app mein dekh lein. Jab aasani ho, bhej dijiye. Shukriya!", other, rs(balance.amount));
+    if (onWa) { onWa({ text, name: other }); return; }
     window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
   };
 

@@ -1,5 +1,7 @@
 // Mera Hisaab ke forms: len-den, account, banda, rates
 import { t_ } from '../i18n.js';
+import { canPickContact, pickContact } from '../whatsapp';
+import { Contact as ContactIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Plus, Check } from 'lucide-react';
@@ -304,7 +306,12 @@ export function ContactForm({ initial, onSave, onDelete }) {
   const submit = (e) => { e.preventDefault(); if (name.trim()) onSave({ name: name.trim(), phone: phone.trim(), archived: false }); };
   return (
     <form className="form" onSubmit={submit}>
-      <input className="text-field" placeholder={t_("Naam (jaise Ali bhai)")} value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus />
+      {canPickContact() && (
+        <button type="button" className="btn ghost wide pick-contact" onClick={async () => { try { const c = await pickContact(); if (c) { if (c.name) setName(c.name); if (c.phone) setPhone(c.phone); } } catch { /* band kar diya */ } }}>
+          <ContactIcon size={18} />{' '}{t_("Phone ke contacts se chuno")}
+        </button>
+      )}
+      <input className="text-field" placeholder={t_("Naam (jaise Ali bhai)")} value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus={!canPickContact()} />
       <input className="text-field" placeholder={t_("Phone (agar chaho, WhatsApp yaad-dihani ke liye)")} inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} />
       <div className="form-actions">
         {initial && <DeleteButton onDelete={onDelete} />}

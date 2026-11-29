@@ -40,6 +40,15 @@ test('Business payout: sirf ijazat wale; Aizaz username se option deta hai', asy
   assert.equal((await call('/account', { token: F.token })).data.payout, true);
   assert.equal((await call('/me/hook', { token: F.token, body: { accountId: 'x' } })).status, 400); // ab andar aa gaya (account chunna baqi)
   assert.equal((await call('/payout-access', { token: A.token })).data.list.length, 1);
+  // Dost ki apni key se payout seedha us ke account mein (pehle sirf purane 2 accounts ki keys pehchani jati thin)
+  assert.ok((await call('/me/accounts', { token: F.token, body: { clientId: 'acc-binance-1', name: 'Binance', kind: 'crypto', currency: 'USDT', opening: 0 } })).status < 300);
+  const k = await call('/me/hook', { token: F.token, body: { accountId: 'acc-binance-1' } });
+  assert.equal(k.status, 200);
+  const pay = (body) => fetch(B + '/hook/payout', { method: 'POST', headers: { Authorization: 'Bearer ' + k.data.key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const p1 = await pay({ id: 'bz_payout_t1', amount: 50, currency: 'USDT', date: '2026-11-29T23:20:00+05:00' });
+  assert.equal(p1.status, 201);
+  const mine = await call('/me/data', { token: F.token });
+  assert.ok(JSON.stringify(mine.data).includes('payout-')); // dost ke Mera Hisaab mein aamdani
   assert.equal((await call(`/payout-access/${F.me}`, { token: A.token, method: 'DELETE' })).status, 200);
   assert.equal((await call('/me/hook', { token: F.token, body: { accountId: 'x' } })).status, 403);
 });

@@ -32,6 +32,10 @@ const PEOPLE = [
 ];
 const pinLocked = new Set(); // live par jin ka PIN abhi bhi public wala hai: PIN se login band (Google se khulta hai)
 const IDS = PEOPLE.map((p) => p.id);
+// Business payout (Bazario jaisa software se khud aamdani): purane do accounts + jin ko Aizaz ijazat de
+const OWNER = IDS[0];
+let payoutAllow = new Set();
+const canPayout = (id) => isMember(id) || payoutAllow.has(id);
 const nameOf = (id) => PEOPLE.find((p) => p.id === id)?.name || users.get(id)?.name || 'Dost';
 let push = null; // setupPush ke baad
 const ai = createAI();
@@ -217,6 +221,8 @@ const profileOf = (u) => ({
   guest: !u.googleSub && !u.pinHash,
   legacy: !!u.pinHash,
   member: isMember(u._id),
+  payout: canPayout(u._id),
+  owner: u._id === OWNER,
 });
 // Naya account jis mein kuch likha hi nahi (na account, na len-den, na log, na koi khata/group, na koi entry)
 // (Pehle sirf Mera Hisaab dekha jata tha: jis ke sirf dosti khate the woh "khaali" samjha ja kar mit jata tha.)
@@ -1150,9 +1156,9 @@ app.put('/api/khatas/:id/nickname', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// AI (bol kar likho) aur Bazario abhi sirf Aizaz-Abdullah ke liye
+// AI (bol kar likho) abhi sirf Aizaz-Abdullah ke liye; Bazario (payout) un ke aur jin ko Aizaz ijazat de
 app.use(['/api/ai', '/api/me/hook'], (req, res, next) => {
-  if (isMember(req.me)) return next();
+  if (isMember(req.me) || (req.baseUrl === '/api/me/hook' && canPayout(req.me))) return next();
   if (req.method === 'POST' && req.baseUrl === '/api/ai' && req.path === '/coach') return next(); // Money Manager sab ke liye (hafte mein ek dafa)
   if (req.method === 'GET' && req.baseUrl === '/api/ai' && req.path === '/status') return res.json({ enabled: false });
   if (req.method === 'GET' && req.baseUrl === '/api/me/hook') return res.json({ active: false });
@@ -1187,6 +1193,26 @@ app.get('/api/stream', (req, res) => {
 
 /* ---------------- Mera Hisaab (sirf apna) ---------------- */
 // Doosre bande ko is ki khabar nahi jati; sirf apne doosre phone ko "change" (taake wahan bhi update ho)
+// Aizaz kis kis ko Business payout ka option de (username se)
+const savePayoutAllow = async () => { const value = [...payoutAllow]; const old = await store.meta.get('payout:allow'); if (old) await store.meta.update('payout:allow', { value }); else await store.meta.create({ _id: 'payout:allow', value }); };
+const ownerOnly = (req, res, next) => (req.me === OWNER ? next() : res.status(403).json({ error: 'Yeh sirf app ke maalik ke liye hai.' }));
+app.get('/api/payout-access', ownerOnly, (req, res) => {
+  res.set('Cache-Control', 'no-store').json({ list: [...payoutAllow].map((id) => { const u = users.get(id); return { id, name: u?.name || '?', username: u?.username || null }; }) });
+});
+app.post('/api/payout-access', ownerOnly, async (req, res, next) => {
+  try {
+    const u = byUsername(normUser(req.body?.username));
+    if (!u || u.deleted) return res.status(404).json({ error: 'Is username ka koi account nahi mila.' });
+    if (canPayout(u._id)) return res.status(409).json({ error: 'Is ke paas pehle se option hai.' });
+    if (payoutAllow.size >= 200) return res.status(400).json({ error: 'Had poori.' });
+    payoutAllow.add(u._id); await savePayoutAllow();
+    broadcast('account', { at: Date.now() }, u._id);
+    res.json({ ok: true, user: { id: u._id, name: u.name, username: u.username } });
+  } catch (e) { next(e); }
+});
+app.delete('/api/payout-access/:id', ownerOnly, async (req, res, next) => {
+  try { payoutAllow.delete(req.params.id); await savePayoutAllow(); res.json({ ok: true }); } catch (e) { next(e); }
+});
 hookAdminRoutes(app, store); // /api/me/hook pehle, warna /api/me/:col use pakad leta hai
 personalRoutes(app, store, (me) => broadcast('mine', { at: Date.now() }, me), (req, res, body) => sendTagged(req, res, body), { overQuota: (me) => overQuota(me, 'write', 3000), userErr });
 
@@ -1665,6 +1691,7 @@ app.use((err, req, res, _next) => {
 
 store.ready
   .then(loadUsers)
+  .then(async () => { const m = await store.meta.get('payout:allow').catch(() => null); payoutAllow = new Set(Array.isArray(m?.value) ? m.value : []); })
   .then(loadKhatas)
   .then(async () => {
     push = await setupPush(store);

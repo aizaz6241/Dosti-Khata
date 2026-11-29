@@ -328,6 +328,8 @@ function mongoStore(uri) {
     balances: {
       get: async (ids) => (ids.length ? Balance.find({ _id: { $in: ids } }).lean() : []),
       put: async (id, at, data) => Balance.updateOne({ _id: id }, { $set: { at, data } }, { upsert: true }),
+      // Sirf tab likho jab beech mein kisi aur ne na likha ho (at wohi ho): do requests ek doosre ka hisaab na mitayein
+      cas: async (id, oldAt, at, data) => (await Balance.updateOne({ _id: id, at: oldAt }, { $set: { at, data } })).modifiedCount === 1,
     },
     registers: {
       // Pehle aao pehle pao: mil gaya to true, kisi aur ka hai to false
@@ -457,6 +459,7 @@ export function createStore() {
     balances: {
       get: async (ids) => (await balF.all()).filter((b) => ids.includes(b._id)),
       put: async (id, at, data) => { if (await balF.get(id)) await balF.update(id, { at, data }); else await balF.create({ _id: id, at, data }); },
+      cas: async (id, oldAt, at, data) => { const b = await balF.get(id); if (!b || b.at !== oldAt) return false; await balF.update(id, { at, data }); return true; },
     },
     registers: {
       claim: async (id, ref) => { try { await regF.create({ _id: id, ref }); return true; } catch (e) { if (e?.code === 11000) return false; throw e; } },

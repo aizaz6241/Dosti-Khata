@@ -1,18 +1,15 @@
-// Pehli screen: Google se login, ya bina login shuru. Purane accounts (naam + PIN) ka raasta neeche chhota sa.
+// Pehli screen: Google se login, bina login shuru, ya doosre phone se QR. (Purana naam + PIN wala login band:
+// dono purane accounts Google se jud chuke, aur naye logon ke liye woh sirf uljhan tha.)
 import { t_ } from '../i18n.js';
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Lock } from '../screens';
 import { GoogleButton } from '../google';
-import { LS } from '../lib';
 import { QrScan } from './AddFriend';
 import { QrCode } from 'lucide-react';
 
-export default function Welcome({ people, colors, onLogin, error, busy, onGoogle, onGuest, onLink, welcomeErr }) {
-  const [old, setOld] = useState(false);
+export default function Welcome({ busy, onGoogle, onGuest, onLink, welcomeErr }) {
   const [scan, setScan] = useState(false);
   const [scanErr, setScanErr] = useState('');
-  const last = people.find((p) => p.id === LS.get('khata.lastUser')); // is phone par pehle purana account chala tha
   if (scan) {
     return (
       <div className="lock welcome">
@@ -23,7 +20,6 @@ export default function Welcome({ people, colors, onLogin, error, busy, onGoogle
       </div>
     );
   }
-  if (old) return <Lock people={people} colors={colors} onLogin={onLogin} error={error} busy={busy} onBack={() => setOld(false)} />;
   return (
     <div className="lock welcome">
       <motion.div className="lock-top" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
@@ -32,13 +28,6 @@ export default function Welcome({ people, colors, onLogin, error, busy, onGoogle
         <p className="tagline">{t_("Hisaab saaf, dosti pakki")}</p>
       </motion.div>
       <motion.div className="welcome-actions" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-        {last && (
-          <>
-            <button className="btn wide primary" onClick={() => setOld(true)}>{last.name}{t_(": purana account kholo")}</button>
-            <p className="hint">{t_("Pehle se hisaab hai? Yahan se PIN daal kar kholo, phir Settings se Google jodo.")}</p>
-            <div className="or-line"><span>{t_("ya naya account")}</span></div>
-          </>
-        )}
         <GoogleButton onCredential={onGoogle} />
         <p className="hint">{t_("Google se login karo to data mehfooz: naye phone par bhi wapis mil jayega.")}</p>
         <div className="or-line"><span>{t_("ya")}</span></div>
@@ -48,7 +37,6 @@ export default function Welcome({ people, colors, onLogin, error, busy, onGoogle
         <button className="btn wide ghost" onClick={() => setScan(true)} disabled={busy}><QrCode size={18} />{' '}{t_("Doosre phone se jodo (QR)")}</button>
         {welcomeErr && <p className="err">{welcomeErr}</p>}
       </motion.div>
-      <button className="link-btn" onClick={() => setOld(true)}>{t_("Purana account (naam + PIN)")}</button>
       <p className="brand">by <b>{t_("EZOX")}</b></p>
     </div>
   );

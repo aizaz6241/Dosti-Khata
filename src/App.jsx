@@ -353,12 +353,6 @@ export default function App() {
     if (r.profile) { LS.set('khata.profile', r.profile); setProfile(r.profile); }
     setPeople(r.people); setMe(r.me); setToken(r.token);
   };
-  const login = async (user, pin, reset) => { // purana account: naam + PIN
-    setBusy(true); setLoginErr('');
-    try { applyLogin(await api('/login', { method: 'POST', body: { user, pin, device: await deviceInfo() } })); }
-    catch (e) { setLoginErr(e.message); reset(); haptic(60); }
-    setBusy(false);
-  };
   const [welcomeErr, setWelcomeErr] = useState('');
   const [gHide, setGHide] = useState(() => Date.now() - (LS.get('khata.gHide') || 0) < 3 * 864e5); // "baad mein": 3 din baad phir
   const googleLogin = async (credential) => {
@@ -589,7 +583,7 @@ export default function App() {
       await sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...(m.prefs || {}), starters: true } });
     })();
   }, [sync.mine, me, token]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!token || !me) return <Welcome people={people} colors={COLORS} onLogin={login} error={loginErr} busy={busy} onGoogle={googleLogin} onGuest={guestLogin} onLink={linkLogin} welcomeErr={welcomeErr} />;
+  if (!token || !me) return <Welcome busy={busy} onGoogle={googleLogin} onGuest={guestLogin} onLink={linkLogin} welcomeErr={welcomeErr || loginErr} />;
   if (locked && lockOn) return <AppLockScreen name={names[me]} google={!!profile?.google} onUnlock={() => setLocked(false)} onLogout={logout}
     onGoogleReset={async (credential) => { await api('/account/verify-google', { method: 'POST', body: { credential } }); clearAppLock(); setLockOn(false); setLocked(false); setSheet({ kind: 'applock' }); say(t_("Google se tasdeeq ho gayi. Naya PIN lagao")); }} />;
   if (!data && !sync.online) return <div className="boot"><p className="boot-msg">{t_("Pehli dafa ke liye internet chahiye. Net on kar ke dobara kholo.")}</p></div>;

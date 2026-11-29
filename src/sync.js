@@ -184,7 +184,7 @@ export function useKhata({ token, me, onError, onUnauthorized, onRemote }) {
       if (what !== 'mine') {
         const prevRows = LS.get(ROWS, null);
         const prevK = LS.get('khata.khatas', null);
-        const body = prevRows && prevK && cur.e ? { since: cur.e, known: prevK.map((k) => k.id) } : {};
+        const body = prevRows && prevK && cur.e ? { since: cur.e, known: prevK.map((k) => k.id), kv: cur.kv } : {};
         const d = await postSync('/sync', body);
         if (qVer.current !== v0) return false; // beech mein kuch server ko gaya: purana jawab chhodo, flush naya layega
         const m = mergeEntries({ rows: prevRows || [], activity: LS.get('khata.activity', []) || [] }, d);
@@ -192,6 +192,7 @@ export function useKhata({ token, me, onError, onUnauthorized, onRemote }) {
         if (d.khatas && !sameJson(d.khatas, prevK)) { setKhatas(d.khatas); LS.set('khata.khatas', d.khatas); }
         if (d.requests && !sameJson(d.requests, LS.get('khata.requests', null))) { setRequests(d.requests); LS.set('khata.requests', d.requests); }
         setCur('e', d.cursor);
+        if (d.kv && d.khatas) setCur('kv', d.kv); // khatas aaye to unka nishan; na aaye to purana hi sahi
         setOnline(true);
       }
       if (what !== 'entries') {

@@ -8,11 +8,11 @@ export function mergeEntries(prev, d) {
     const rows = d.rows || [], activity = d.activity || [];
     return { rows, activity, changed: !sameJson(rows, prevRows) || !sameJson(activity, prevAct) };
   }
-  const keep = new Set((d.khatas || []).map((k) => k.id));
+  const keep = d.khatas ? new Set(d.khatas.map((k) => k.id)) : null; // khatas na aayein = list nahi badli
   const fresh = new Set(d.fresh || []); // yeh khate poore aaye: purana hata do
   const gone = new Set((d.gone || []).map(String));
   const incoming = new Map((d.rows || []).map((r) => [String(r._id), r]));
-  const kOk = (x) => keep.has(x.khataId || 'k_legacy') && !fresh.has(x.khataId || 'k_legacy');
+  const kOk = (x) => (!keep || keep.has(x.khataId || 'k_legacy')) && !fresh.has(x.khataId || 'k_legacy');
   const rows = prevRows.filter((r) => kOk(r) && !gone.has(String(r._id)) && !(r.clientId && gone.has(r.clientId)) && !incoming.has(String(r._id)));
   rows.push(...incoming.values());
   const seen = new Set();

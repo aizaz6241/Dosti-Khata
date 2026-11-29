@@ -824,7 +824,7 @@ export default function App() {
     sheetBody = <BudgetForm key={s.suggest ? 'sug' : 'own'} budget={s.suggest?.budget ?? mera.budget} catBudgets={s.suggest?.catBudgets ?? mera.catBudgets} suggested={!!s.suggest} report={mera.reportFor(thisMonth())} onSave={(b) => savePrefs(b, b.budget || Object.keys(b.catBudgets).length ? t_("Budget save ho gaya") : t_("Budget hata diya"))} />;
   }
   if (s?.kind === 'backup') { sheetTitle = t_("Backup"); sheetBody = <BackupSheet me={me} makeBackup={makeBackup} onRestore={restoreBackup} say={say} />; }
-  if (s?.kind === 'payout') { sheetTitle = t_("Business payout"); sheetBody = <PayoutSheet accounts={mera.mine.accounts} say={say} />; }
+  if (s?.kind === 'payout') { sheetTitle = t_("Business payout"); sheetBody = <PayoutSheet accounts={mera.mine.accounts} say={say} owner={!!profile?.owner} />; }
   if (s?.kind === 'more') {
     sheetTitle = t_("Aur");
     const go = (t) => { setTab(t); setSheet(null); };
@@ -838,7 +838,7 @@ export default function App() {
           [t_("Money Manager"), t_("Hafte ka hisaab, plan"), Sparkles, () => go('manager'), 'm-mv'],
           [t_("Currency rate"), t_("USDT, dollar"), Coins, () => setSheet({ kind: 'rates' }), 'm-mv'],
           [t_("Backup"), t_("Phone mein save"), ShieldCheck, () => setSheet({ kind: 'backup' }), 'm-in'],
-          member && [t_("Business payout"), t_("Khud aamdani"), Link2, () => setSheet({ kind: 'payout' }), 'm-mv2'],
+          (profile?.payout ?? member) && [t_("Business payout"), t_("Khud aamdani"), Link2, () => setSheet({ kind: 'payout' }), 'm-mv2'],
           [t_("Mera account"), t_("Google, PIN, notifications"), UserRound, () => setSheet({ kind: 'settings' }), 'm-gray'],
         ].filter(Boolean).map(([l, d, I, fn, c], i) => (
           <motion.button key={l} whileTap={{ scale: 0.95 }} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.035 }} onClick={fn}>

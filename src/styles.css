@@ -1582,3 +1582,13 @@ html[data-lang="ur"] small, html[data-lang="ur"] .muted { line-height: 1.55; }
 .lg-lend .p-side b { color: #3442B8; } .lg-back .p-side b { color: #15925C; } .lg-borrow .p-side b { color: #C2410C; } .lg-paid .p-side b { color: #0E7C86; }
 .p-side small { font-size: 11px; color: var(--muted); }
 .wa-msg { font-family: var(--body); }
+
+/* Business payout: doston ko option dena */
+.payout-access { margin-top: 18px; padding-top: 16px; border-top: 1px dashed var(--line); display: grid; gap: 8px; }
+.pa-row { display: flex; gap: 8px; }
+.pa-row .text-field { flex: 1; min-width: 0; }
+.pa-row .btn { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.pa-list { display: grid; gap: 6px; }
+.pa-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+.pa-t { flex: 1; display: grid; }
+.pa-t small { color: var(--muted); font-size: 12px; }

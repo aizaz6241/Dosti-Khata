@@ -1,11 +1,11 @@
 // Business payout: aap ka finance software payout record kare to seedha Binance (ya chuna hua) account mein aamdani
 import { t_ } from '../i18n.js';
 import { useEffect, useState } from 'react';
-import { Copy, KeyRound, Link2, Trash2, Check } from 'lucide-react';
+import { Copy, KeyRound, Link2, Trash2, Check, UserPlus, X } from 'lucide-react';
 import { api } from '../lib';
 import { idOf } from '../../server/money.js';
 
-export default function PayoutSheet({ accounts, say }) {
+export default function PayoutSheet({ accounts, say, owner }) {
   const [st, setSt] = useState(null);
   const [acc, setAcc] = useState(() => (accounts.find((a) => a.currency === 'USDT') ? idOf(accounts.find((a) => a.currency === 'USDT')) : ''));
   const [key, setKey] = useState('');
@@ -69,6 +69,47 @@ export default function PayoutSheet({ accounts, say }) {
         </div>
       )}
       {key && <button type="button" className="btn primary wide" onClick={() => setKey('')}><Check size={17} />{' '}{t_("Key save kar li")}</button>}
+      {owner && <PayoutAccess say={say} />}
+    </div>
+  );
+}
+
+// Sirf maalik (Aizaz): kis kis ke account par Business payout ka option dikhe
+function PayoutAccess({ say }) {
+  const [list, setList] = useState(null);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = () => api('/payout-access').then((r) => setList(r.list)).catch(() => setList([]));
+  useEffect(() => { load(); }, []);
+  const add = async (e) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    setBusy(true);
+    try { const r = await api('/payout-access', { method: 'POST', body: { username: name } }); setName(''); say(t_("{0} ko Business payout ka option mil gaya", r.user.name)); await load(); }
+    catch (err) { say(err.message); }
+    setBusy(false);
+  };
+  const del = async (u) => { try { await api(`/payout-access/${encodeURIComponent(u.id)}`, { method: 'DELETE' }); say(t_("{0} se option hata diya", u.name)); await load(); } catch (err) { say(err.message); } };
+  return (
+    <div className="payout-access">
+      <span className="set-lbl">{t_("Doston ko yeh option do")}</span>
+      <p className="hint">{t_("Jis ka username likho, us ke account mein More > Business payout aa jayega. Woh app dobara khole, phir apni key bana sakta hai.")}</p>
+      <form className="pa-row" onSubmit={add}>
+        <input className="text-field" placeholder={t_("@username")} value={name} onChange={(e) => setName(e.target.value)} autoCapitalize="none" autoComplete="off" maxLength={24} />
+        <button className="btn primary" disabled={busy || !name.trim()}><UserPlus size={17} />{' '}{t_("Do")}</button>
+      </form>
+      {list && list.length > 0 && (
+        <div className="pa-list">
+          {list.map((u) => (
+            <div key={u.id} className="pa-item">
+              <span className="who-av sm">{(u.name || '?')[0]}</span>
+              <span className="pa-t"><b>{u.name}</b><small>{u.username ? '@' + u.username : ''}</small></span>
+              <button type="button" className="btn ghost sm" onClick={() => del(u)} aria-label={t_("Hatao")}><X size={16} /></button>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="hint">{t_("Aap aur Abdullah (purane accounts) ke paas yeh option hamesha hai.")}</p>
     </div>
   );
 }

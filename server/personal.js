@@ -1,6 +1,7 @@
 // "Mera Hisaab" ke routes: sirf apna data (owner = login wala bande). Doosra banda kabhi nahi dekh sakta.
 import { ACCOUNT_KINDS, CURRENCIES, PTX_TYPES, EXPENSE_CATS, INCOME_CATS } from './money.js';
 import { rememberDeletedPayout } from './hook.js';
+import { SYNC_MAX_AGE } from './store.js';
 
 const round = (n) => Math.round(Number(n) * 100) / 100;
 const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && (() => { const t = Date.parse(s + 'T00:00:00Z'); return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === s; })();
@@ -112,6 +113,24 @@ export function personalRoutes(app, store, onChange, send = (req, res, body) => 
     return row && row.owner === me ? row : null;
   };
 
+  // Mera Hisaab "sirf jo badla" (since): badli cheezein + mitai hui ki parchiyan. since na ho / bohat purana = poora.
+  app.post('/api/me/sync', async (req, res, next) => {
+    try {
+      const me = req.me, start = Date.now();
+      const since = Number(req.body?.since) || 0;
+      const full = !since || since > start || start - since > SYNC_MAX_AGE;
+      const cols = ['accounts', 'ptx', 'contacts', 'links'];
+      const [lists, prefs, gone] = await Promise.all([
+        Promise.all(cols.map((c) => (full ? store[c].all({ owner: me }) : store[c].ownSince(me, since)))),
+        store.prefs.all({ owner: me }), full ? [] : store.gone.since(['o:' + me], since),
+      ]);
+      const out = { full, cursor: start - 5000, prefs: prefs[0] || { rates: {}, manual: [] }, gone: {} };
+      cols.forEach((c, i) => { out[c] = lists[i]; });
+      for (const g of gone) (out.gone[g.col] ||= []).push(g.key);
+      res.set('Cache-Control', 'no-store').json(out);
+    } catch (e) { next(e); }
+  });
+
   app.get('/api/me/data', async (req, res, next) => {
     try {
       const me = req.me;
@@ -185,6 +204,7 @@ export function personalRoutes(app, store, onChange, send = (req, res, body) => 
       }
       if (col === 'ptx' && row.payoutId) await rememberDeletedPayout(store, row); // Bazario dobara bheje to wapas na aaye
       await store[col].remove(String(row._id));
+      await store.gone.add([{ scope: 'o:' + req.me, col, key: String(row._id), cid: row.clientId || '' }]); // doosre phones ko pata chale
       res.json({ ok: true }); onChange(req.me);
     } catch (e) { next(e); }
   });

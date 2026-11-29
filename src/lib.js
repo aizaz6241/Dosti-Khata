@@ -9,16 +9,30 @@ const LS = {
 };
 export { LS };
 
+// API ka version (/api/v1) aur app ka build number. Server kabhi bohat purani app ko "update karo" (426) bol sakta hai.
+// Jab bhi API mein aisi tabdeeli ho jo purani app tor de, APP_BUILD barhao.
+export const API = '/api/v1';
+export const APP_BUILD = 2;
+export const apiHeaders = (extra = {}) => ({ 'x-khata-token': LS.get('khata.token', ''), 'x-app-build': String(APP_BUILD), ...extra });
+// 426: naya version lo (ek dafa reload, baar baar nahi)
+export async function needUpdate() {
+  try {
+    if (sessionStorage.getItem('khata.updating')) return;
+    sessionStorage.setItem('khata.updating', '1');
+    const reg = await navigator.serviceWorker?.getRegistration?.();
+    await reg?.update?.().catch(() => {});
+  } catch {}
+  location.reload();
+}
+
 export async function api(path, { method = 'GET', body } = {}) {
-  const res = await fetch('/api' + path, {
+  const res = await fetch(API + path, {
     method,
-    headers: {
-      'Content-Type': 'application/json',
-      'x-khata-token': LS.get('khata.token', ''),
-    },
+    headers: apiHeaders({ 'Content-Type': 'application/json' }),
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 426) needUpdate();
   if (!res.ok) {
     const err = new Error(data.error || t_("Internet check karein, phir dobara koshish karein."));
     err.status = res.status;

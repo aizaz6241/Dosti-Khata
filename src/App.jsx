@@ -92,7 +92,7 @@ export default function App() {
   const pushRef = useRef(null);
   const logout = useCallback(() => {
     pushRef.current?.disable?.().catch?.(() => {});
-    ['khata.token', 'khata.rows', 'khata.me', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.profile', 'khata.gHide', 'khata.khatas', 'khata.requests', 'khata.active', 'khata.seenK', 'khata.sync', 'khata.coach', 'khata.coachTry'].forEach(LS.del);
+    ['khata.token', 'khata.rows', 'khata.me', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.profile', 'khata.gHide', 'khata.khatas', 'khata.requests', 'khata.active', 'khata.seenK', 'khata.sync', 'khata.cursor', 'khata.coach', 'khata.coachTry'].forEach(LS.del);
     clearAppLock(); setLockOn(false); setLocked(false); setActiveKRaw(null);
     setToken(null); setMe(null); setProfile(null);
   }, []);
@@ -368,7 +368,7 @@ export default function App() {
     setBusy(true);
     try {
       const r = await api('/auth/google', { method: 'POST', body: { credential } });
-      ['khata.rows', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.gHide', 'khata.khatas', 'khata.requests', 'khata.active', 'khata.seenK', 'khata.sync', 'khata.coach', 'khata.coachTry'].forEach(LS.del);
+      ['khata.rows', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.gHide', 'khata.khatas', 'khata.requests', 'khata.active', 'khata.seenK', 'khata.sync', 'khata.cursor', 'khata.coach', 'khata.coachTry'].forEach(LS.del);
       clearAppLock();
       applyLogin(r);
       location.reload();

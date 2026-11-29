@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { InstBadge } from './AccountForm';
 import { Plus, ArrowUpRight, ArrowDownLeft, ArrowLeftRight, HandCoins, ChevronRight, FileDown, TrendingDown, TrendingUp, Lock, Search, X, MessageCircle, PiggyBank, Users, Flame, Gauge, Target, RefreshCw, Eye, EyeOff, Minus, Sparkles } from 'lucide-react';
 import { idOf, toPKR } from '../../server/money.js';
-import { dayLabel, monthName, monthShort, shortDay, thisMonth, timeLabel, today, LS } from '../lib';
+import { dayLabel, monthName, monthShort, shortDay, thisMonth, timeLabel, today } from '../lib';
 import PeriodBar from './PeriodBar';
 import { Donut, Bars, PaceLine, Ring, CAT_COLORS, OTHER_COLOR } from './charts';
 export { Ring };
@@ -66,6 +66,9 @@ export function ShareRow({ t, onOpen, i = 0 }) {
   );
 }
 
+// Raqam chhupi ho to yeh dikhta hai
+export const DOTS = '••••••';
+
 function groupByDay(list) {
   const g = [];
   for (const t of list) { const last = g.at(-1); if (last && last.day === t.date) last.items.push(t); else g.push({ day: t.date, items: [t] }); }
@@ -100,7 +103,7 @@ export function RateLine({ accounts, rates, live, prefs, onRates, light }) {
   );
 }
 
-function AccCard({ a, b, rates, onOpen, onRemove, i = 0 }) {
+function AccCard({ a, b, rates, onOpen, onRemove, hide, i = 0 }) {
   const pkr = a.currency !== 'PKR' ? toPKR(b, a.currency, rates) : null;
   const zero = Math.abs(b) < 0.005;
   return (
@@ -108,8 +111,8 @@ function AccCard({ a, b, rates, onOpen, onRemove, i = 0 }) {
       <motion.button className={'acc-tile k-' + (a.kind || 'other')} whileTap={{ scale: 0.97 }} onClick={() => onOpen(a)}>
         <InstBadge name={a.name} kind={a.kind} size={36} />
         <span className="acc-name">{a.name}</span>
-        <b className={b < 0 ? 'neg' : ''}>{money(b, a.currency)}</b>
-        <small>{pkr != null ? `≈ ${money(pkr)}` : a.currency !== 'PKR' ? t_("rate nahi") : kindMeta(a.kind).label}</small>
+        <b className={b < 0 && !hide ? 'neg' : ''}>{hide ? DOTS : money(b, a.currency)}</b>
+        <small>{pkr != null ? (hide ? '≈ ' + DOTS : `≈ ${money(pkr)}`) : a.currency !== 'PKR' ? t_("rate nahi") : kindMeta(a.kind).label}</small>
       </motion.button>
       {zero && onRemove && <button className="acc-minus" onClick={() => onRemove(a)} aria-label={t_("{0} home se hatao", a.name)}><Minus size={15} strokeWidth={3} /></button>}
     </motion.div>
@@ -192,7 +195,8 @@ function BudgetHome({ report, budget, catBudgets, otherName, onGo, onBudget }) {
 }
 
 /* ---------------- Home ---------------- */
-export function MeraHome({ mine, allTx, balances, report, worth, owedToMe, iOwe, rates, live, otherName, budget, catBudgets, onBudget, onRefresh, onAdd, onOpenAccount, onOpenTxn, onNewAccount, onRates, onAll, onGo, onSettle, onRemoveAccount }) {
+export function MeraHome({ mine, allTx, balances, report, worth, owedToMe, iOwe, rates, live, otherName, budget, catBudgets, onBudget, onRefresh, onAdd, onOpenAccount, onOpenTxn, onNewAccount, onRates, onAll, onGo, onSettle, onRemoveAccount, hide = false, onToggleHide }) {
+  const H = (v, cur) => (hide ? DOTS : money(v, cur));
   const accounts = mine.accounts.filter((a) => !a.archived);
   const recent = useMemo(() => [...allTx].sort(sortTx).slice(0, 8), [allTx]);
   const [spin, setSpin] = useState(false); // hooks hamesha return se pehle
@@ -203,16 +207,17 @@ export function MeraHome({ mine, allTx, balances, report, worth, owedToMe, iOwe,
     <div className="screen">
       <section className="hero mera-hero">
         <motion.button className={'hero-refresh' + (spin ? ' spin' : '')} whileTap={{ scale: 0.88 }} onClick={refresh} aria-label={t_("Sab refresh karo")}><RefreshCw size={17} /></motion.button>
+        {onToggleHide && <motion.button className="hero-refresh hero-eye" whileTap={{ scale: 0.88 }} onClick={onToggleHide} aria-label={hide ? t_("Raqam dikhao") : t_("Raqam chhupao")}>{hide ? <Eye size={17} /> : <EyeOff size={17} />}</motion.button>}
         <p className="private light"><Lock size={12} />{' '}{t_("Sirf aap ko dikhta hai")}</p>
         <p className="hero-line">{t_("Kul paisa")}</p>
-        <motion.p className="hero-amt" key={Math.round(worth.pkr)} initial={{ opacity: 0.4, y: 4 }} animate={{ opacity: 1, y: 0 }}>{money(worth.pkr)}</motion.p>
-        {needRate ? <button className="hero-link" onClick={onRates}>{Object.entries(worth.unconverted).map(([c, v]) => money(v, c)).join(', ')}{' '}{t_("alag hain: rate likho")}</button>
+        <motion.p className={'hero-amt' + (hide ? ' hidden-amt' : '')} key={hide ? 'h' : Math.round(worth.pkr)} initial={{ opacity: 0.4, y: 4 }} animate={{ opacity: 1, y: 0 }} onClick={hide ? onToggleHide : undefined}>{H(worth.pkr)}</motion.p>
+        {needRate ? <button className="hero-link" onClick={onRates}>{Object.entries(worth.unconverted).map(([c, v]) => H(v, c)).join(', ')}{' '}{t_("alag hain: rate likho")}</button>
           : <RateLine accounts={accounts} rates={rates} live={live} prefs={mine.prefs} onRates={onRates} light />}
         <div className="worth-pills">
-          <button onClick={() => onGo('people')}><span>{t_("Logon par")}</span><b>{money(owedToMe)}</b></button>
-          <button onClick={() => onGo('people')}><span>{t_("Aap par")}</span><b>{money(iOwe)}</b></button>
+          <button onClick={() => onGo('people')}><span>{t_("Logon par")}</span><b>{H(owedToMe)}</b></button>
+          <button onClick={() => onGo('people')}><span>{t_("Aap par")}</span><b>{H(iOwe)}</b></button>
         </div>
-        {(owedToMe > 0 || iOwe > 0) && <p className="hero-net">{t_("Asal maaliyat (len-den mila kar):")}{' '}<b>{money(Math.round(worth.pkr + owedToMe - iOwe))}</b></p>}
+        {(owedToMe > 0 || iOwe > 0) && <p className="hero-net">{t_("Asal maaliyat (len-den mila kar):")}{' '}<b>{H(Math.round(worth.pkr + owedToMe - iOwe))}</b></p>}
         {onSettle && <button className="hero-link" onClick={onSettle}><HandCoins size={14} />{' '}{t_("Dost ka khata chukao")}</button>}
         <div className="quick4 colored">
           {[
@@ -229,7 +234,7 @@ export function MeraHome({ mine, allTx, balances, report, worth, owedToMe, iOwe,
           <button className="text-btn" onClick={onNewAccount}><Plus size={16} />{' '}{t_("Naya")}</button>
         </header>
         <div className="acc-grid">
-          <AnimatePresence initial={false}>{accounts.map((a, i) => <AccCard key={idOf(a)} a={a} i={i} b={balances[idOf(a)] || 0} rates={rates} onOpen={onOpenAccount} onRemove={onRemoveAccount} />)}</AnimatePresence>
+          <AnimatePresence initial={false}>{accounts.map((a, i) => <AccCard key={idOf(a)} a={a} i={i} b={balances[idOf(a)] || 0} rates={rates} hide={hide} onOpen={onOpenAccount} onRemove={onRemoveAccount} />)}</AnimatePresence>
           <motion.button className="acc-tile acc-add" whileTap={{ scale: 0.97 }} onClick={onNewAccount} layout><Plus size={20} /><span>{t_("Naya account")}</span></motion.button>
         </div>
       </section>
@@ -257,8 +262,7 @@ export const PURPOSES = [
   { id: 'invest', label: t_("Invest"), short: t_("Invest") },
 ];
 const KIND_COL = { cash: '#15925C', bank: '#3442B8', wallet: '#C2410C', crypto: '#D4931A', other: '#7C3AED' };
-export function MeraAccounts({ mine, balances, worth, rates, live, owedToMe = 0, iOwe = 0, allTx = [], onOpenAccount, onNewAccount, onRates, onAdd, onRestore, onGo }) {
-  const [hide, setHide] = useState(() => !!LS.get('khata.hideAmt'));
+export function MeraAccounts({ mine, balances, worth, rates, live, owedToMe = 0, iOwe = 0, allTx = [], onOpenAccount, onNewAccount, onRates, onAdd, onRestore, onGo, hide = false, onToggleHide }) {
   const [showOld, setShowOld] = useState(false);
   const accounts = mine.accounts.filter((a) => !a.archived);
   const archived = mine.accounts.filter((a) => a.archived);
@@ -278,7 +282,7 @@ export function MeraAccounts({ mine, balances, worth, rates, live, owedToMe = 0,
     return f;
   }, [allTx, mk]);
   if (!accounts.length && !archived.length) return <EmptyMera onNewAccount={onNewAccount} />;
-  const H = (v, cur) => (hide ? '••••' : money(v, cur));
+  const H = (v, cur) => (hide ? DOTS : money(v, cur));
   const pkrOf = (a) => { const b = balances[idOf(a)] || 0; return a.currency === 'PKR' ? b : toPKR(b, a.currency, rates); };
   const net = Math.round(worth.pkr + owedToMe - iOwe);
   const kinds = KINDS.map((k) => {
@@ -286,12 +290,12 @@ export function MeraAccounts({ mine, balances, worth, rates, live, owedToMe = 0,
     return { k, list, total: list.reduce((s, a) => s + Math.max(0, pkrOf(a) ?? 0), 0) };
   }).filter((g) => g.list.length);
   const pos = kinds.reduce((s, g) => s + g.total, 0) || 1;
-  const toggle = () => { setHide(!hide); LS.set('khata.hideAmt', !hide); };
+  const toggle = () => onToggleHide?.();
   return (
     <div className="screen accs">
       <header className="page-head row">
         <div><h1>{t_("Accounts")}</h1><p className="muted">{accounts.length === 1 ? t_("1 account") : t_("{0} accounts", accounts.length)}</p></div>
-        <button className="icon-btn ghost-i" onClick={toggle} aria-label={hide ? t_("Raqam dikhao") : t_("Raqam chhupao")}>{hide ? <EyeOff size={19} /> : <Eye size={19} />}</button>
+        <button className="icon-btn ghost-i" onClick={toggle} aria-label={hide ? t_("Raqam dikhao") : t_("Raqam chhupao")}>{hide ? <Eye size={19} /> : <EyeOff size={19} />}</button>
       </header>
 
       <section className="acc-sum">

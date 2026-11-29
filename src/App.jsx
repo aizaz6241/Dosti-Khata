@@ -43,6 +43,9 @@ const DEFAULT_PEOPLE = [{ id: 'aizaz', name: t_("Aizaz") }, { id: 'abdullah', na
 
 export default function App() {
   const [token, setToken] = useState(LS.get('khata.token'));
+  // Raqam har dafa app kholne par chhupi (••••••); aankh dabao to dikhe. Sirf is dafa ke liye, save nahi hota.
+  const [amtHidden, setAmtHidden] = useState(true);
+  const toggleAmt = () => { setAmtHidden((v) => !v); haptic(8); };
   const [me, setMe] = useState(LS.get('khata.me'));
   const [people, setPeople] = useState(LS.get('khata.people', DEFAULT_PEOPLE));
   const [profile, setProfile] = useState(LS.get('khata.profile')); // naam, @username, Google juda ya nahi
@@ -665,11 +668,11 @@ export default function App() {
     mahina: <Mahina data={data} {...common} setMonth={setMonth} />,
     activity: <ActivityView activity={data.activity} me={me} ids={ids} names={names} colors={colors} byKey={byKey} onOpen={open} />,
   } : {
-    home: <MeraHome {...mcommon} allTx={mera.allTx} balances={mera.balances} report={mera.report} worth={mera.worth} owedToMe={mera.owedToMe} iOwe={mera.iOwe} budget={mera.budget} catBudgets={mera.catBudgets} onBudget={() => setSheet({ kind: 'budget' })}
+    home: <MeraHome {...mcommon} hide={amtHidden} onToggleHide={toggleAmt} allTx={mera.allTx} balances={mera.balances} report={mera.report} worth={mera.worth} owedToMe={mera.owedToMe} iOwe={mera.iOwe} budget={mera.budget} catBudgets={mera.catBudgets} onBudget={() => setSheet({ kind: 'budget' })}
       onOpenTxn={openTxn} onAll={() => setTab('txns')} onGo={setTab} onRefresh={refreshAll} onSettle={dueKhate.length ? openSettle : null}
       onRemoveAccount={(a) => dropAccount(a, true)} />,
     txns: <MeraTxns {...mcommon} allTx={mera.allTx} shares={mera.shares} period={tPeriod} setPeriod={setTPeriod} onPick={() => pickRange(tPeriod, setTPeriod)} onOpen={openTxn} onPdf={(p) => setSheet({ kind: 'pdf', period: p })} />,
-    accounts: <MeraAccounts {...mcommon} balances={mera.balances} worth={mera.worth} owedToMe={mera.owedToMe} iOwe={mera.iOwe} allTx={mera.allTx} onGo={setTab}
+    accounts: <MeraAccounts {...mcommon} hide={amtHidden} onToggleHide={toggleAmt} balances={mera.balances} worth={mera.worth} owedToMe={mera.owedToMe} iOwe={mera.iOwe} allTx={mera.allTx} onGo={setTab}
       onRestore={async (a) => { await mSave('accounts', { ...a, archived: false }, a); doneMsg(t_("{0} wapas khul gaya", a.name)); }} />,
     budget: coach && <BudgetPage coach={coach} budget={mera.budget} catBudgets={mera.catBudgets} prefs={P} reportFor={mera.reportFor}
       onEdit={() => setSheet({ kind: 'budget' })} onSuggest={(sg) => setSheet({ kind: 'budget', suggest: sg })} onSavePrefs={(b, msg) => savePrefs(b, msg)} onAccounts={() => setTab('accounts')} />,

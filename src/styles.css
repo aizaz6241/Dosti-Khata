@@ -1473,3 +1473,7 @@ html[data-lang="ur"] small, html[data-lang="ur"] .muted { line-height: 1.55; }
 .kl-hidden-btn .up { transform: rotate(180deg); }
 .kl-row.kl-hid { opacity: .85; }
 .kl-row.kl-hid .btn.sm { margin-left: auto; height: 34px; padding: 0 12px; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
+
+/* Raqam chhupao / dikhao (aankh) */
+.hero-eye { right: 56px !important; }
+.hero-amt.hidden-amt { letter-spacing: 4px; cursor: pointer; }

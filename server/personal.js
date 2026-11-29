@@ -91,6 +91,8 @@ const COLS = {
         efMonths: [3, 6, 12].includes(Number(b.efMonths)) ? Number(b.efMonths) : 6, // emergency fund: kitne mahine ka kharcha
         warnAt: [70, 80, 90].includes(Number(b.warnAt)) ? Number(b.warnAt) : 80, // budget ka kitna % hone par khabardaar
         starters: !!b.starters, // pehli dafa wale accounts ban chuke (dobara na banein)
+        // mere list se hataye hue khate (dost ke paas rehte hain); nayi entry aaye to khud wapas
+        hiddenK: Array.isArray(b.hiddenK) ? b.hiddenK.filter((h) => h && typeof h.id === 'string' && h.id && !Number.isNaN(Date.parse(h.at))).map((h) => ({ id: h.id.slice(0, 64), at: new Date(h.at).toISOString() })).slice(-200) : [],
         pins: Array.isArray(b.pins) ? [...new Set(b.pins.filter((x) => typeof x === 'string' && x).map((x) => x.slice(0, 64)))].slice(0, 30) : [], // upar pin kiye hue khate
       };
     },

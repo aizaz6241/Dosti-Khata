@@ -1,7 +1,29 @@
 // Dosti: sab doston ke khate ek jagah. Upar kul lene/dene, phir requests, phir har dost.
+import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { ChevronRight, UserPlus, Check, X, Clock, Users } from 'lucide-react';
-import { rs } from '../lib';
+import { UserPlus, Check, X, Clock, Users, Search } from 'lucide-react';
+import { rs, catOf } from '../lib';
+
+// WhatsApp jaisa waqt: aaj 3:45 PM, Kal, Peer, 12 Nov
+function whenLabel(iso) {
+  if (!iso) return '';
+  const d = new Date(iso); if (Number.isNaN(d.getTime())) return '';
+  const now = new Date(); const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 864e5);
+  if (diff <= 0) return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  if (diff === 1) return 'Kal';
+  if (diff < 7) return ['Itwaar', 'Peer', 'Mangal', 'Budh', 'Jumeraat', 'Juma', 'Hafta'][d.getDay()];
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+// Aakhri harkat ka chhota khulasa: "Abdullah: Khana Rs 500"
+function preview(k, me) {
+  const a = k.lastAct; if (!a) return '';
+  const s = a.after || a.before || {};
+  const who = a.by === me ? 'Aap' : k.type === 'group' ? (k.people?.find((p) => p.id === a.by)?.name || 'Koi') : k.name;
+  const what = s.note || (s.type === 'expense' ? catOf(s.category).label : s.type === 'loan' ? 'Qarz' : 'Paise bheje');
+  const verb = { update: ' (badla)', delete: ' (hataya)', confirm: ' (mil gaye ✓)' }[a.action] || '';
+  return `${who}: ${what}${s.amount ? ' ' + rs(s.amount) : ''}${verb}`;
+}
 
 const PALETTE = ['#3D52D5', '#D4931A', '#0F8A6E', '#C2410C', '#7C3AED', '#DB2777', '#0891B2', '#4D7C0F'];
 const FIXED = { aizaz: '#3D52D5', abdullah: '#D4931A' };
@@ -13,9 +35,12 @@ export function colorOf(id) {
   return PALETTE[h % PALETTE.length];
 }
 
-export default function KhataList({ list, me, requests, busy, onOpen, onAdd, onAccept, onReject, onCancel }) {
-  const lene = list.reduce((s, k) => s + k.lene, 0);
-  const dene = list.reduce((s, k) => s + k.dene, 0);
+export default function KhataList({ list: all, me, requests, busy, onOpen, onAdd, onAccept, onReject, onCancel }) {
+  const [q, setQ] = useState('');
+  const ql = q.trim().toLowerCase();
+  const list = ql ? all.filter((k) => [k.name, k.other?.username, k.other?.name].some((x) => String(x || '').toLowerCase().includes(ql))) : all;
+  const lene = all.reduce((s, k) => s + k.lene, 0);
+  const dene = all.reduce((s, k) => s + k.dene, 0);
   const incoming = requests?.incoming || [];
   const outgoing = requests?.outgoing || [];
 
@@ -49,7 +74,14 @@ export default function KhataList({ list, me, requests, busy, onOpen, onAdd, onA
         </motion.div>
       ))}
 
-      {list.length === 0 ? (
+      {all.length > 5 && (
+        <label className="search kl-search">
+          <Search size={19} className="s-icon" />
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Dost ya group dhoondo..." />
+          {q && <button className="icon-btn s-clear" onClick={() => setQ('')} aria-label="Saaf karo"><X size={17} /></button>}
+        </label>
+      )}
+      {ql && list.length === 0 ? <div className="empty"><p>"{q}" naam ka koi khata nahi.</p></div> : all.length === 0 ? (
         <div className="empty kl-empty">
           <span className="kl-empty-ic"><Users size={28} /></span>
           <p><b>Abhi koi khata nahi.</b><br />Dost ka QR scan karo, uska username likho, WhatsApp par link bhejo, ya group banao.</p>
@@ -62,18 +94,20 @@ export default function KhataList({ list, me, requests, busy, onOpen, onAdd, onA
             const inn = net > 0, out = net < 0;
             const group = k.type === 'group';
             return (
-              <motion.button key={k.id} className="entry kl-row" onClick={() => onOpen(k.id)} whileTap={{ scale: 0.985 }}
+              <motion.button key={k.id} layout="position" className={'entry kl-row' + (k.unread > 0 ? ' unread' : '')} onClick={() => onOpen(k.id)} whileTap={{ scale: 0.985 }}
                 initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.03 }}>
-                <span className={'who-av sm' + (group ? ' grp' : '')} style={{ '--c': k.color }}>{group ? <Users size={18} /> : k.name[0]}{(k.unread > 0 || k.pending?.length > 0) && <i className="kl-dot" />}</span>
+                <span className={'who-av sm' + (group ? ' grp' : '')} style={{ '--c': k.color }}>{group ? <Users size={18} /> : k.name[0]}</span>
                 <span className="entry-main">
-                  <span className="entry-title">{k.name}</span>
-                  <span className="entry-sub">{group ? `Group · ${k.members.length} log` : k.other.username ? '@' + k.other.username : ''}{k.pending?.length ? ` · ${k.pending.length} darkhwast` : ''}{k.unread > 0 ? ` · ${k.unread} naye` : ''}</span>
+                  <span className="kl-top"><span className="entry-title">{k.name}</span><small className="kl-when">{whenLabel(k.lastAct?.at || k.last)}</small></span>
+                  <span className="kl-bottom">
+                    <span className="entry-sub">
+                      <b className={'kl-bal' + (inn ? ' in' : out ? ' out' : '')}>{net ? `${rs(Math.abs(net))} ${inn ? 'lene' : 'dene'}` : 'Barabar'}</b>
+                      {' · '}{k.pending?.length ? `${k.pending.length} darkhwast · ` : ''}{preview(k, me) || (group ? `Group · ${k.members.length} log` : k.other.username ? '@' + k.other.username : '')}
+                    </span>
+                    {k.unread > 0 && <motion.em className="kl-badge" initial={{ scale: 0 }} animate={{ scale: 1 }}>{k.unread > 99 ? '99+' : k.unread}</motion.em>}
+                    {!k.unread && k.pending?.length > 0 && <em className="kl-badge soft">{k.pending.length}</em>}
+                  </span>
                 </span>
-                <span className={'kl-amt' + (inn ? ' in' : out ? ' out' : '')}>
-                  <b>{net ? rs(Math.abs(net)) : 'Barabar'}</b>
-                  {net !== 0 && <small>{inn ? 'lene hain' : 'dene hain'}</small>}
-                </span>
-                <ChevronRight size={18} className="muted-i" />
               </motion.button>
             );
           })}

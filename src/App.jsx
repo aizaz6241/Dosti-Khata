@@ -15,9 +15,11 @@ import { setCustomCats } from './mine/meta';
 import BudgetForm from './mine/BudgetForm';
 import BudgetPage from './mine/BudgetPage';
 import { buildCoach } from './mine/coach';
+import { STARTERS } from './mine/institutions';
 import BackupSheet, { buildBackup, saveBackup, backupCfg, isIOS, BK } from './mine/Backup';
 import PayoutSheet from './mine/Payout';
 import { usePush } from './push';
+import { getTheme, setTheme, isDark, getLang, setLang } from './theme';
 import { chime } from './chime';
 import Sheet from './components/Sheet';
 import EntryDetail from './components/EntryDetail';
@@ -53,10 +55,14 @@ export default function App() {
   const setTab = (id) => setTabs2((t) => ({ ...t, [mode]: id }));
   const setMode = (m) => { if (m === mode) return; haptic(10); setModeRaw(m); LS.set('khata.mode', m); window.scrollTo({ top: 0 }); };
   const [live, setLive] = useState(LS.get('khata.rates', null)); // live currency rate
-  useEffect(() => { // rang: Mera neela, Dosti hara
+  const [theme, setThemeS] = useState(getTheme);
+  const [, setDarkTick] = useState(0);
+  useEffect(() => { const f = () => setDarkTick((n) => n + 1); window.addEventListener('khata-theme', f); return () => window.removeEventListener('khata-theme', f); }, []);
+  useEffect(() => { // rang: Mera neela, Dosti hara (andhere mein gehra)
     document.body.dataset.mode = token ? mode : 'dosti';
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', token && mode === 'mera' ? '#1E2878' : '#0F3D33');
-  }, [mode, token]);
+    const dark = isDark();
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? (token && mode === 'mera' ? '#0D1018' : '#0E1412') : token && mode === 'mera' ? '#1E2878' : '#0F3D33');
+  });
   const [sheet, setSheet] = useState(null);
   // Android ka "back" button: pehle sheet band ho, app band na ho
   const sheetOpen = !!sheet;
@@ -111,15 +117,19 @@ export default function App() {
     const list = khataMeta.map((k) => {
       const rows = (allRows || []).filter((r) => (r.khataId || 'k_legacy') === k.id);
       const seen = seenK[k.id] ?? seenAct;
-      const unread = (sync.activity || []).filter((a) => (a.khataId || 'k_legacy') === k.id && a.by !== me && new Date(a.at).getTime() > seen).length;
-      const last = rows.reduce((m, r) => { const t = String(r.createdAt || r.date || ''); return t > m ? t : m; }, String(k.createdAt || ''));
+      const acts = (sync.activity || []).filter((a) => (a.khataId || 'k_legacy') === k.id);
+      const unread = acts.filter((a) => a.by !== me && new Date(a.at).getTime() > seen).length;
+      // WhatsApp ki tarah: jis khate mein sab se taaza kaam hua (nayi entry, badli, mitai) woh upar
+      let last = rows.reduce((m, r) => { const t = String(r.updatedAt || r.createdAt || r.date || ''); return t > m ? t : m; }, String(k.createdAt || ''));
+      const lastAct = acts.reduce((m, a) => (!m || String(a.at) > String(m.at) ? a : m), null);
+      if (lastAct && String(lastAct.at) > last) last = String(lastAct.at);
       if (k.type === 'group') {
         const g = groupNumbers(k, rows, me);
-        return { ...k, color: colorOf(k.id), lene: g.lene, dene: g.dene, unread, last };
+        return { ...k, color: colorOf(k.id), lene: g.lene, dene: g.dene, unread, last, lastAct };
       }
       const balance = computeLedger(rows, k.members).balance;
       const amt = balance.amount > 0 ? balance.amount : 0;
-      return { ...k, name: k.nickname || k.other.name, color: colorOf(k.other.id), balance, lene: balance.to === me ? amt : 0, dene: balance.from === me ? amt : 0, unread, last };
+      return { ...k, name: k.nickname || k.other.name, color: colorOf(k.other.id), balance, lene: balance.to === me ? amt : 0, dene: balance.from === me ? amt : 0, unread, last, lastAct };
     });
     return list.sort((a, b) => (b.last > a.last ? 1 : b.last < a.last ? -1 : 0));
   }, [khataMeta, allRows, sync.activity, seenK, me]);
@@ -422,9 +432,18 @@ export default function App() {
 
   const unread = activeAny ? activeAny.unread : 0;
   const unreadAll = khataList.reduce((n, k) => n + k.unread, 0);
-  useEffect(() => { // Badlav dekh liye (sirf is khate ke)
-    if (mode === 'dosti' && activeAny && (tab === 'activity' || group) && unread) { const t = { ...LS.get('khata.seenK', {}), [activeAny.id]: Date.now() }; setSeenK(t); LS.set('khata.seenK', t); }
-  }, [mode, tab, unread, activeAny, group]);
+  // Khata khola: jo dost ne naya likha / badla (pichli dafa dekhne ke baad) woh is dafa roshan (highlight) dikhe
+  const [openSeen, setOpenSeen] = useState({ id: null, at: 0 });
+  useEffect(() => { if (activeK) setOpenSeen({ id: activeK, at: seenK[activeK] ?? seenAct }); }, [activeK]); // eslint-disable-line react-hooks/exhaustive-deps
+  const newKeys = useMemo(() => {
+    if (!activeAny || openSeen.id !== activeAny.id) return new Set();
+    return new Set((sync.activity || []).filter((a) => (a.khataId || 'k_legacy') === activeAny.id && a.by !== me && new Date(a.at).getTime() > openSeen.at && a.action !== 'delete').map((a) => String(a.key)));
+  }, [sync.activity, activeAny, openSeen, me]);
+  useEffect(() => { // Khata dekh liya: thori der baad "parh liya" (ginti khatam, roshni is dafa rehti hai)
+    if (mode !== 'dosti' || !activeAny || !unread) return undefined;
+    const t = setTimeout(() => { const s = { ...LS.get('khata.seenK', {}), [activeAny.id]: Date.now() }; setSeenK(s); LS.set('khata.seenK', s); }, 1200);
+    return () => clearTimeout(t);
+  }, [mode, tab, unread, activeAny]);
 
   // Link / QR / notification se app khuli: ?khata= ?k= ?q= ?requests=
   useEffect(() => {
@@ -514,6 +533,15 @@ export default function App() {
     await sync.pull(); setSheet(null); say(nickname ? 'Naam save ho gaya' : 'Asli naam wapis');
   };
 
+  // Pehli dafa: aam accounts khud ban jayen (0 raqam). Sirf jab server se hisaab aa chuka ho aur bilkul khaali ho.
+  useEffect(() => {
+    const m = sync.mine;
+    if (!me || !token || !LS.get('khata.mine') || !m || m.accounts?.length || m.ptx?.length || m.prefs?.starters || sync.queue.some((o) => o.col === 'accounts')) return;
+    (async () => {
+      for (const st of STARTERS) await sync.enqueue({ col: 'accounts', kind: 'create', key: `start-${me}-${st.key}`, body: { name: st.name, kind: st.kind, currency: st.currency, opening: 0, archived: false, purpose: 'daily' } });
+      await sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...(m.prefs || {}), starters: true } });
+    })();
+  }, [sync.mine, me, token]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!token || !me) return <Welcome people={people} colors={COLORS} onLogin={login} error={loginErr} busy={busy} onGoogle={googleLogin} onGuest={guestLogin} welcomeErr={welcomeErr} />;
   if (locked && lockOn) return <AppLockScreen name={names[me]} google={!!profile?.google} onUnlock={() => setLocked(false)} onLogout={logout} />;
   if (!data && !sync.online) return <div className="boot"><p className="boot-msg">Pehli dafa ke liye internet chahiye. Net on kar ke dobara kholo.</p></div>;
@@ -525,7 +553,7 @@ export default function App() {
   const byKey = Object.fromEntries(data.entries.map((e) => [e.clientId || e._id, e]));
   const add = (kind, opts = {}) => { haptic(); setSheet({ kind, ...opts }); };
   const balance = data.balance;
-  const common = { me, otherId, names, colors };
+  const common = { me, otherId, names, colors, newKeys };
 
   const otherName = active ? active.name : undefined;
   const goShared = (id) => { setMode('dosti'); setActiveKRaw(id); LS.set('khata.active', id); setTabs2((t) => ({ ...t, dosti: 'khata' })); };
@@ -580,9 +608,19 @@ export default function App() {
   };
   const pickRange = (value, onApply) => setSheet({ kind: 'range', value, onApply });
   const P = mera.mine.prefs || {};
-  const prefsBase = { rates: P.rates || {}, manual: P.manual || [], budget: Number(P.budget) || 0, customCats: P.customCats || [], catBudgets: P.catBudgets || {}, saveGoal: Number(P.saveGoal) || 0, efMonths: Number(P.efMonths) || 6, warnAt: Number(P.warnAt) || 80 };
+  const prefsBase = { rates: P.rates || {}, manual: P.manual || [], budget: Number(P.budget) || 0, customCats: P.customCats || [], catBudgets: P.catBudgets || {}, saveGoal: Number(P.saveGoal) || 0, efMonths: Number(P.efMonths) || 6, warnAt: Number(P.warnAt) || 80, starters: !!P.starters };
   const addCategory = (c) => { sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...prefsBase, customCats: [...prefsBase.customCats, c] } }); haptic(10); say(`"${c.label}" category ban gayi`); };
   const savePrefs = async (b, msg) => { await sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...prefsBase, ...b } }); setSheet(null); doneMsg(msg); };
+  // Account hatao: paise hon to nahi. Purana len-den ho to mitao nahi, band karo (warna purane kharche ghalat currency mein gine jate: USDT ka 10 = Rs 10)
+  const dropAccount = async (a, fromHome) => {
+    const b = mera.balances[idOf(a)] || 0; // paise wala account hataya to kul paisa ghalat ho jayega
+    if (Math.abs(b) >= 0.01) { say(`Is account mein abhi ${b.toLocaleString('en-PK')} ${a.currency || 'PKR'} hain. Pehle transfer ya "Balance theek karo" se 0 karo, phir hatao.`); return false; }
+    haptic(10);
+    const used = mera.allTx.some((t) => t.accountId === idOf(a) || t.toAccountId === idOf(a)) || mera.mine.links.some((l) => l.accountId === idOf(a));
+    if (used) { await mSave('accounts', { ...a, archived: true }, a); doneMsg(fromHome ? `${a.name} hata diya (purana hisaab mehfooz, Accounts mein "Band accounts")` : 'Account band ho gaya (purana hisaab mehfooz)'); return true; }
+    await mRemove('accounts', a); doneMsg(fromHome ? `${a.name} hata diya. "Naya" se dobara bana sakte ho.` : 'Account hata diya');
+    return true;
+  };
   // Khata chukao: ek hi dost ho to seedha us ka "paise bheje" (poora baqi bhara hua), warna chuno
   const settle = (k) => { goShared(k.id); setTimeout(() => setSheet({ kind: 'payment', clear: true }), 60); };
   const openSettle = () => (dueKhate.length === 1 ? settle(dueKhate[0]) : setSheet({ kind: 'settle' }));
@@ -599,7 +637,8 @@ export default function App() {
     activity: <ActivityView activity={data.activity} me={me} ids={ids} names={names} colors={colors} byKey={byKey} onOpen={open} />,
   } : {
     home: <MeraHome {...mcommon} allTx={mera.allTx} balances={mera.balances} report={mera.report} worth={mera.worth} owedToMe={mera.owedToMe} iOwe={mera.iOwe} budget={mera.budget} catBudgets={mera.catBudgets} onBudget={() => setSheet({ kind: 'budget' })}
-      onOpenTxn={openTxn} onAll={() => setTab('txns')} onGo={setTab} onRefresh={refreshAll} onSettle={dueKhate.length ? openSettle : null} />,
+      onOpenTxn={openTxn} onAll={() => setTab('txns')} onGo={setTab} onRefresh={refreshAll} onSettle={dueKhate.length ? openSettle : null}
+      onRemoveAccount={(a) => dropAccount(a, true)} />,
     txns: <MeraTxns {...mcommon} allTx={mera.allTx} period={tPeriod} setPeriod={setTPeriod} onPick={() => pickRange(tPeriod, setTPeriod)} onOpen={openTxn} onPdf={(p) => setSheet({ kind: 'pdf', period: p })} />,
     accounts: <MeraAccounts {...mcommon} balances={mera.balances} worth={mera.worth} owedToMe={mera.owedToMe} iOwe={mera.iOwe} allTx={mera.allTx} onGo={setTab}
       onRestore={async (a) => { await mSave('accounts', { ...a, archived: false }, a); doneMsg(`${a.name} wapas khul gaya`); }} />,
@@ -683,12 +722,7 @@ export default function App() {
     sheetTitle = s.row ? 'Account badlo' : 'Naya account';
     sheetBody = <AccountForm initial={s.row} onSave={async (b) => { await mSave('accounts', b, s.row); setSheet(null); doneMsg(s.row ? 'Account badal gaya' : 'Account ban gaya'); }}
       onDelete={async () => {
-        const b = mera.balances[idOf(s.row)] || 0; // paise wala account hataya to kul paisa ghalat ho jayega
-        if (Math.abs(b) >= 0.01) { say(`Is account mein abhi ${b.toLocaleString('en-PK')} ${s.row.currency || 'PKR'} hain. Pehle transfer ya "Balance theek karo" se 0 karo, phir hatao.`); return; }
-        // Purana len-den ho to mitao nahi, band karo: warna purane kharche ghalat currency mein gine jate (USDT ka 10 = Rs 10)
-        const used = mera.allTx.some((t) => t.accountId === idOf(s.row) || t.toAccountId === idOf(s.row)) || mera.mine.links.some((l) => l.accountId === idOf(s.row));
-        if (used) { await mSave('accounts', { ...s.row, archived: true }, s.row); setSheet(null); doneMsg('Account band ho gaya (purana hisaab mehfooz)'); return; }
-        await mRemove('accounts', s.row); setSheet(null); doneMsg('Account hata diya');
+        if (await dropAccount(s.row)) setSheet(null);
       }} />;
   }
   if (s?.kind === 'contact') {
@@ -915,6 +949,16 @@ export default function App() {
     sheetTitle = 'Mera account';
     sheetBody = (
       <div className="settings">
+        <div className="set-appear">
+          <span className="set-lbl">Rang (theme)</span>
+          <div className="seg three">
+            {[['system', 'Phone jaisa'], ['light', 'Roshan'], ['dark', 'Andhera']].map(([id, l]) => <button key={id} type="button" className={'seg-opt plain' + (theme === id ? ' on' : '')} onClick={() => { setTheme(id); setThemeS(id); haptic(8); }}>{l}</button>)}
+          </div>
+          <span className="set-lbl">Zaban (language)</span>
+          <div className="seg three">
+            {[['en', 'English'], ['ur', 'اردو'], ['ru', 'Roman Urdu']].map(([id, l]) => <button key={id} type="button" className={'seg-opt plain' + (getLang() === id ? ' on' : '')} onClick={() => setLang(id)}>{l}</button>)}
+          </div>
+        </div>
         <div className="me-card" style={{ '--c': myColor }}>
           <span className="who-av">{names[me][0]}</span>
           <div><strong>{names[me]}</strong><small>{profile?.username ? '@' + profile.username : 'Aap ka apna account'}{profile?.email ? ' · ' + profile.email : ''}</small></div>
@@ -1022,7 +1066,7 @@ export default function App() {
         <AnimatePresence mode="wait">
           <motion.div key={mode + tab + (mode === 'dosti' ? (activeAny ? activeAny.id : 'list') : '')} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }}>
             {mode === 'dosti' && group
-              ? <GroupView k={group} rows={groupRows} me={me} onExpense={() => setSheet({ kind: 'gexpense' })} onPayment={(prefill) => setSheet({ kind: 'gpayment', prefill })}
+              ? <GroupView k={group} rows={groupRows} me={me} newKeys={newKeys} onExpense={() => setSheet({ kind: 'gexpense' })} onPayment={(prefill) => setSheet({ kind: 'gpayment', prefill })}
                 onOpen={(e) => setSheet({ kind: 'gdetail', entry: e })} onConfirm={confirm} />
               : mode === 'dosti' && !active
               ? <KhataList list={khataList} me={me} requests={sync.requests} busy={busy} onOpen={setActiveK} onAdd={() => setSheet({ kind: 'addfriend' })}

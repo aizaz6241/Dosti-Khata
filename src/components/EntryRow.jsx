@@ -14,7 +14,7 @@ export function StatusPill({ e }) {
   return <span className="pill adv">{rs(c.left)} advance</span>;
 }
 
-export default function EntryRow({ e, me, names, colors, onOpen, index = 0 }) {
+export default function EntryRow({ e, me, names, colors, onOpen, index = 0, isNew }) {
   const needsMe = e.type !== 'expense' && !e.confirmedAt && e.to === me;
   const isPay = e.type !== 'expense';
   const cat = catOf(isPay ? e.type : e.category);
@@ -26,7 +26,7 @@ export default function EntryRow({ e, me, names, colors, onOpen, index = 0 }) {
   return (
     <motion.button
       layout
-      className={'entry' + (isPay ? ' is-pay' : '') + (v.personal ? ' is-personal' : '')}
+      className={'entry' + (isPay ? ' is-pay' : '') + (v.personal ? ' is-personal' : '') + (isNew ? ' is-new' : '')}
       onClick={() => onOpen(e)}
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}

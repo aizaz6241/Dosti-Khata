@@ -4,6 +4,7 @@ import { MotionConfig } from 'framer-motion';
 import '@fontsource-variable/bricolage-grotesque';
 import '@fontsource-variable/figtree';
 import './styles.css';
+import './dark.css';
 import App from './App';
 
 createRoot(document.getElementById('root')).render(

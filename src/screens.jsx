@@ -73,7 +73,7 @@ export function Lock({ people, colors, onLogin, error, busy, onBack }) {
 }
 
 /* ---------------- Home ---------------- */
-export function Home({ data, me, otherId, names, colors, onAdd, onOpen, goKhata, canInstall, onInstall, onDismissInstall, canNotify, onNotify, onConfirm }) {
+export function Home({ data, me, otherId, names, colors, newKeys, onAdd, onOpen, goKhata, canInstall, onInstall, onDismissInstall, canNotify, onNotify, onConfirm }) {
   const [notifyHidden, setNotifyHidden] = useState(false);
   const { balance } = data;
   const stats = data.homeStats;
@@ -176,7 +176,7 @@ export function Home({ data, me, otherId, names, colors, onAdd, onOpen, goKhata,
           </div>
         ) : (
           <div className="entries">
-            {entries.slice(0, 6).map((e, i) => <EntryRow key={e._id} e={e} me={me} index={i} names={names} colors={colors} onOpen={onOpen} />)}
+            {entries.slice(0, 6).map((e, i) => <EntryRow key={e._id} e={e} me={me} index={i} names={names} colors={colors} onOpen={onOpen} isNew={newKeys?.has(String(e.clientId || e._id))} />)}
           </div>
         )}
       </section>
@@ -185,7 +185,7 @@ export function Home({ data, me, otherId, names, colors, onAdd, onOpen, goKhata,
 }
 
 /* ---------------- Khata ---------------- */
-export function Khata({ data, me, otherId, names, colors, onOpen, month, setMonth }) {
+export function Khata({ data, me, otherId, names, colors, newKeys, onOpen, month, setMonth }) {
   const [filter, setFilter] = useState('all');
   const [q, setQ] = useState('');
   const query = q.trim().toLowerCase();
@@ -259,7 +259,7 @@ export function Khata({ data, me, otherId, names, colors, onOpen, month, setMont
         <section key={g.day} className="day-group">
           <h3>{dayLabel(g.day)}</h3>
           <div className="entries">
-            {g.items.map((e, i) => <EntryRow key={e._id} e={e} me={me} index={i} names={names} colors={colors} onOpen={onOpen} />)}
+            {g.items.map((e, i) => <EntryRow key={e._id} e={e} me={me} index={i} names={names} colors={colors} onOpen={onOpen} isNew={newKeys?.has(String(e.clientId || e._id))} />)}
           </div>
         </section>
       ))}

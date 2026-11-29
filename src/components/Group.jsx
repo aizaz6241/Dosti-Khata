@@ -17,7 +17,7 @@ export function groupNumbers(k, rows, me) {
 }
 
 /* ---------- Group ki screen ---------- */
-export function GroupView({ k, rows, me, onExpense, onPayment, onOpen, onConfirm }) {
+export function GroupView({ k, rows, me, onExpense, onPayment, onOpen, onConfirm, newKeys }) {
   const { gl, lene, dene, withMe } = useMemo(() => groupNumbers(k, rows, me), [k, rows, me]);
   const net = round(lene - dene);
   const others = gl.pairs.filter((b) => b.from !== me && b.to !== me);
@@ -89,21 +89,21 @@ export function GroupView({ k, rows, me, onExpense, onPayment, onOpen, onConfirm
         <div className="empty"><p>Abhi koi kharcha nahi. Pehla kharcha likho, sab ka hissa khud ban jayega.</p></div>
       ) : (
         <div className="entries">
-          {list.map((e) => <GroupRow key={e.clientId || e._id} e={e} k={k} me={me} onOpen={onOpen} />)}
+          {list.map((e) => <GroupRow key={e.clientId || e._id} e={e} k={k} me={me} onOpen={onOpen} isNew={newKeys?.has(String(e.clientId || e._id))} />)}
         </div>
       )}
     </div>
   );
 }
 
-function GroupRow({ e, k, me, onOpen }) {
+function GroupRow({ e, k, me, onOpen, isNew }) {
   const exp = e.type === 'expense';
   const c = exp ? catOf(e.category) : null;
   const Icon = exp ? c.icon : Send;
   const mine = exp ? Number(e.shares?.[me] || 0) : 0;
   const n = exp ? Object.keys(e.shares || {}).length : 0;
   return (
-    <button className="entry" onClick={() => onOpen(e)}>
+    <button className={'entry' + (isNew ? ' is-new' : '')} onClick={() => onOpen(e)}>
       <span className="entry-icon" style={{ '--c': exp ? c.color || '#17584A' : '#3442B8' }}><Icon size={19} /></span>
       <span className="entry-main">
         <span className="entry-title">{exp ? e.note || c.label : `${nm(k, e.from, me)} ne ${nm(k, e.to, me).replace('Aap', 'aap')} ko diye`}</span>

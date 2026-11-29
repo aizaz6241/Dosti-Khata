@@ -295,56 +295,7 @@ export function TxnForm({ initial, preset, accounts, contacts, balances, ledger 
 }
 const who0 = (people, id) => people.find((c) => idOf(c) === id)?.name || 'Un';
 
-export function AccountForm({ initial, onSave, onDelete }) {
-  const [name, setName] = useState(initial?.name || '');
-  const [kind, setKind] = useState(initial?.kind || 'cash');
-  const [currency, setCurrency] = useState(initial?.currency || 'PKR');
-  const [opening, setOpening] = useState(initial ? String(initial.opening ?? 0) : '');
-  const [purpose, setPurpose] = useState(initial?.purpose || 'daily');
-  const submit = (e) => { e.preventDefault(); if (name.trim()) onSave({ name: name.trim(), kind, currency, opening: Number(opening) || 0, archived: !!initial?.archived, purpose }); };
-  return (
-    <form className="form" onSubmit={submit}>
-      {!initial && (
-        <div className="chips wrap">
-          {PRESETS.map((p) => (
-            <button type="button" key={p.name} className={'chip' + (name === p.name ? ' on' : '')} onClick={() => { setName(p.name); setKind(p.kind); setCurrency(p.currency); }}>{p.name}</button>
-          ))}
-        </div>
-      )}
-      <input className="text-field" placeholder="Account ka naam (jaise Meezan Bank)" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} />
-      <div className="field">
-        <span className="field-label">Qisam</span>
-        <div className="chips wrap">
-          {KINDS.map((k) => { const I = k.icon; return <button type="button" key={k.id} className={'chip' + (kind === k.id ? ' on' : '')} onClick={() => setKind(k.id)}><I size={15} /> {k.label}</button>; })}
-        </div>
-      </div>
-      <div className="field">
-        <span className="field-label">Currency</span>
-        {initial ? <p className="hint">{currency}: purane account ki currency nahi badal sakti (hisaab ghalat ho jayega). Doosri currency chahiye to naya account banao.</p> : (
-          <div className="chips wrap">
-            {CURRENCIES.map((c) => <button type="button" key={c} className={'chip' + (currency === c ? ' on' : '')} onClick={() => setCurrency(c)}>{c}</button>)}
-          </div>
-        )}
-      </div>
-      <div className="field">
-        <span className="field-label">Ye account kis kaam ka?</span>
-        <div className="chips wrap">
-          {[['daily', 'Roz ka kharcha'], ['savings', 'Bachat'], ['emergency', 'Emergency fund'], ['invest', 'Invest']].map(([id, l]) => <button type="button" key={id} className={'chip' + (purpose === id ? ' on' : '')} onClick={() => setPurpose(id)}>{l}</button>)}
-        </div>
-        {purpose === 'emergency' && <p className="hint">Money Manager is ke paise ko emergency fund ginega (mushkil waqt ke liye, roz ke kharche ke liye nahi).</p>}
-      </div>
-      <label className="custom-one">
-        <span>{initial ? 'Shuru ki raqam' : 'Abhi is mein kitne hain?'} ({currency})</span>
-        <input inputMode="decimal" value={opening} placeholder="0" onChange={(e) => { const v = e.target.value.replace(/[^\d.-]/g, ''); setOpening((v.startsWith('-') ? '-' : '') + v.replace(/-/g, '')); }} />
-      </label>
-      {initial && <p className="hint">Balance theek karna ho to account khol kar "Balance theek karo" dabao, taake purana hisaab na badle.</p>}
-      <div className="form-actions">
-        {initial && <DeleteButton onDelete={onDelete} />}
-        <button className="btn primary" disabled={!name.trim()}>{initial ? 'Tabdeeli save karo' : 'Account banao'}</button>
-      </div>
-    </form>
-  );
-}
+export { default as AccountForm } from './AccountForm';
 
 export function ContactForm({ initial, onSave, onDelete }) {
   const [name, setName] = useState(initial?.name || '');

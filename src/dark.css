@@ -152,3 +152,8 @@
 :root[data-theme="dark"] .ai-choice.soon { border: 1.5px dashed hsl(228 42% 22%); }
 :root[data-theme="dark"] .ip-badge { background: hsl(42 42% 21%); color: hsl(39 25% 76%); }
 :root[data-theme="dark"] .kl-bal.out { color: hsl(36 67% 64%); }
+
+:root[data-theme="dark"] .chip.ghost.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+:root[data-theme="dark"] .hero .btn.light { background: rgba(255, 255, 255, 0.94); color: #0F3D33; }
+:root[data-theme="dark"] .install-card { color: var(--pine-2); }
+:root[data-theme="dark"] .install-card.notify { background: #1E2550; color: #AEB8FF; }

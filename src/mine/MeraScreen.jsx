@@ -1,4 +1,5 @@
 // "Mera Hisaab": apna paisa, apna kharcha, logon ka khata. Sirf aap ko dikhta hai.
+import { t_ } from '../i18n.js';
 import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { InstBadge } from './AccountForm';
@@ -12,7 +13,7 @@ import { buckets, fmtDay, periodOf, isCurrent, addDays, daysBetween, weekday, WD
 import { catMeta, catInfo, kindMeta, money, EXPENSE, INCOME, KINDS, TYPES } from './meta';
 import MoneyManager from './MoneyManager';
 
-export function TxnRow({ t, accounts, contacts, onOpen, i = 0, otherName = 'Dost' }) {
+export function TxnRow({ t, accounts, contacts, onOpen, i = 0, otherName = t_("Dost") }) {
   const m = catMeta(t);
   const Icon = m.icon;
   const acc = accounts.find((a) => idOf(a) === t.accountId);
@@ -21,16 +22,16 @@ export function TxnRow({ t, accounts, contacts, onOpen, i = 0, otherName = 'Dost
   const cur = acc?.currency || t.currency || 'PKR';
   const sign = t.type === 'transfer' ? 0 : t.type === 'adjust' ? Math.sign(t.amount) : TYPES[t.type]?.sign;
   const fr = t.friend || otherName;
-  const khataTitle = { expense: `${fr} ke saath kharcha`, payment: t.type === 'khata_out' ? `${fr} ko bheje` : `${fr} se mile`, loan: t.type === 'khata_out' ? `${fr} ko qarz` : `${fr} se qarz` }[t.khataType];
-  const srcName = t.source && t.source !== 'payout' ? t.source.charAt(0).toUpperCase() + t.source.slice(1) : t.payoutId ? 'Payout' : '';
-  const fm = t.forMonth ? `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][Number(t.forMonth.slice(5)) - 1]} ka payout` : '';
+  const khataTitle = { expense: t_("{0} ke saath kharcha", fr), payment: t.type === 'khata_out' ? t_("{0} ko bheje", fr) : t_("{0} se mile", fr), loan: t.type === 'khata_out' ? t_("{0} ko qarz", fr) : t_("{0} se qarz", fr) }[t.khataType];
+  const srcName = t.source && t.source !== 'payout' ? t.source.charAt(0).toUpperCase() + t.source.slice(1) : t.payoutId ? t_("Payout") : '';
+  const fm = t.forMonth ? t_("{0} ka payout", ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][Number(t.forMonth.slice(5)) - 1]) : '';
   const title = t.note || (t.synthetic ? khataTitle : t.type === 'expense' || t.type === 'income' ? m.label : `${TYPES[t.type].label}${who ? `: ${who.name}` : ''}`);
-  const sub = t.type === 'transfer' ? `${acc?.name || '?'} se ${to?.name || '?'}${t.rate ? `, rate ${t.rate}` : ''}` : t.synthetic ? `Dosti khata, ${acc?.name || '?'}` : [who && t.note ? who.name : null, acc?.name, !acc && t.contactId ? 'Purana hisaab' : null].filter(Boolean).join(', ');
+  const sub = t.type === 'transfer' ? t_("{0} se {1}", acc?.name || '?', to?.name || '?') + (t.rate ? `, rate ${t.rate}` : '') : t.synthetic ? t_("Dosti khata, {0}", acc?.name || '?') : [who && t.note ? who.name : null, acc?.name, !acc && t.contactId ? t_("Purana hisaab") : null].filter(Boolean).join(', ');
   return (
     <motion.button className={'entry' + (t.reversed ? ' reversed' : '')} onClick={() => onOpen(t)} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.02 }}>
       <span className={'entry-icon m-' + (['lend', 'borrow', 'got_back', 'paid_back'].includes(t.type) ? 'loan' : sign > 0 ? 'in' : sign < 0 ? 'out' : 'mv')}><Icon size={18} /></span>
       <span className="entry-main">
-        <span className="entry-title"><span className="et-text">{title}</span>{srcName && <span className="src-badge">{srcName}</span>}{t.reversed && <span className="rev-badge">Wapas (reverse)</span>}{t.pending && <span className="edited-tag">sync baqi</span>}</span>
+        <span className="entry-title"><span className="et-text">{title}</span>{srcName && <span className="src-badge">{srcName}</span>}{t.reversed && <span className="rev-badge">{t_("Wapas (reverse)")}</span>}{t.pending && <span className="edited-tag">{t_("sync baqi")}</span>}</span>
         <span className="entry-sub"><span className="entry-time">{timeLabel(t)}</span>{fm ? `${fm}, ` : ''}{sub}</span>
       </span>
       <span className="entry-side">
@@ -51,7 +52,7 @@ const sortTx = (a, b) => `${b.date} ${b.time || ''}`.localeCompare(`${a.date} ${
 const ago = (at) => {
   if (!at) return '';
   const m = Math.round((Date.now() - at) / 60000);
-  return m < 1 ? 'abhi' : m < 60 ? `${m} min pehle` : `${Math.round(m / 60)} ghante pehle`;
+  return m < 1 ? 'abhi' : m < 60 ? t_("{0} min pehle", m) : t_("{0} ghante pehle", Math.round(m / 60));
 };
 
 // Live rate ki line (sirf jab koi non-PKR account ho)
@@ -67,7 +68,7 @@ export function RateLine({ accounts, rates, live, prefs, onRates, light }) {
           <span key={c}>
             {!manual && live?.rates?.[c] ? <i className="live-dot" /> : null}
             1 {c} = {r ? money(r) : '?'}
-            <small>{r ? (manual ? 'aap ka likha' : live?.sources?.[c] ? `${live.sources[c]}, ${ago(live.at)}` : 'purana rate') : 'rate likho'}</small>
+            <small>{r ? (manual ? t_("aap ka likha") : live?.sources?.[c] ? `${live.sources[c]}, ${ago(live.at)}` : t_("purana rate")) : t_("rate likho")}</small>
           </span>
         );
       })}
@@ -84,9 +85,9 @@ function AccCard({ a, b, rates, onOpen, onRemove, i = 0 }) {
         <InstBadge name={a.name} kind={a.kind} size={36} />
         <span className="acc-name">{a.name}</span>
         <b className={b < 0 ? 'neg' : ''}>{money(b, a.currency)}</b>
-        <small>{pkr != null ? `≈ ${money(pkr)}` : a.currency !== 'PKR' ? 'rate nahi' : kindMeta(a.kind).label}</small>
+        <small>{pkr != null ? `≈ ${money(pkr)}` : a.currency !== 'PKR' ? t_("rate nahi") : kindMeta(a.kind).label}</small>
       </motion.button>
-      {zero && onRemove && <button className="acc-minus" onClick={() => onRemove(a)} aria-label={`${a.name} home se hatao`}><Minus size={15} strokeWidth={3} /></button>}
+      {zero && onRemove && <button className="acc-minus" onClick={() => onRemove(a)} aria-label={t_("{0} home se hatao", a.name)}><Minus size={15} strokeWidth={3} /></button>}
     </motion.div>
   );
 }
@@ -94,10 +95,10 @@ function AccCard({ a, b, rates, onOpen, onRemove, i = 0 }) {
 function EmptyMera({ onNewAccount, otherName }) {
   return (
     <div className="screen">
-      <header className="page-head"><h1>Mera Hisaab</h1><p className="private"><Lock size={13} /> Sirf aap ko dikhta hai{otherName ? `. ${otherName} ko nahi.` : ", kisi aur ko nahi."}</p></header>
+      <header className="page-head"><h1>{t_("Mera Hisaab")}</h1><p className="private"><Lock size={13} />{' '}{t_("Sirf aap ko dikhta hai")}{otherName ? t_(". {0} ko nahi.", otherName) : t_(", kisi aur ko nahi.")}</p></header>
       <div className="empty mera-empty">
-        <p><b>Apna pehla account banao.</b> Cash, bank, JazzCash, Easypaisa, Binance: jahan jahan paise hain.</p>
-        <button className="btn primary" onClick={onNewAccount}><Plus size={18} /> Account banao</button>
+        <p><b>{t_("Apna pehla account banao.")}</b>{' '}{t_("Cash, bank, JazzCash, Easypaisa, Binance: jahan jahan paise hain.")}</p>
+        <button className="btn primary" onClick={onNewAccount}><Plus size={18} />{' '}{t_("Account banao")}</button>
       </div>
     </div>
   );
@@ -137,31 +138,31 @@ function BudgetHome({ report, budget, catBudgets, otherName, onGo, onBudget }) {
     <section className="btrack">
       <header className="bt-head">
         <button className="bt-title" onClick={() => onGo('analytics')}><b>{monthName(report.month)}</b><ChevronRight size={16} /></button>
-        <button className="text-btn" onClick={onBudget}><Target size={15} /> {budget > 0 || hasCat ? 'Budget badlo' : 'Budget rakho'}</button>
+        <button className="text-btn" onClick={onBudget}><Target size={15} /> {budget > 0 || hasCat ? t_("Budget badlo") : t_("Budget rakho")}</button>
       </header>
       {budget > 0 ? (
         <div className="bt-main">
           <Ring pct={pct} tone={lv}>
-            <b>{Math.round(pct * 100)}%</b><small>istemal</small>
+            <b>{Math.round(pct * 100)}%</b><small>{t_("istemal")}</small>
           </Ring>
           <div className="bt-side">
-            <span className="bt-l">Kharch hua</span>
+            <span className="bt-l">{t_("Kharch hua")}</span>
             <b className="bt-big">{money(report.spent)}</b>
-            <span className="bt-of">{money(budget)} ke budget mein se</span>
-            <span className={'bt-left ' + lv}>{report.spent > budget ? `${money(report.spent - budget)} upar chala gaya` : `${money(budget - report.spent)} baqi`}</span>
-            {report.spent <= budget && left > 0 && <span className="bt-day">Roz {money(Math.floor((budget - report.spent) / left))} tak, {left} din</span>}
+            <span className="bt-of">{money(budget)}{' '}{t_("ke budget mein se")}</span>
+            <span className={'bt-left ' + lv}>{report.spent > budget ? t_("{0} upar chala gaya", money(report.spent - budget)) : `${money(budget - report.spent)} baqi`}</span>
+            {report.spent <= budget && left > 0 && <span className="bt-day">{t_("Roz {0} tak, {1} din", money(Math.floor((budget - report.spent) / left)), left)}</span>}
           </div>
         </div>
       ) : null}
       <div className="bt-stats">
-        <div><span><ArrowDownLeft size={13} /> Aaye</span><b className="pos">{money(report.income)}</b></div>
-        <div><span><ArrowUpRight size={13} /> Gaye</span><b className="neg">{money(report.spent)}</b></div>
-        <div><span>Bacha</span><b className={report.saved < 0 ? 'neg' : ''}>{money(report.saved)}</b></div>
+        <div><span><ArrowDownLeft size={13} />{' '}{t_("Aaye")}</span><b className="pos">{money(report.income)}</b></div>
+        <div><span><ArrowUpRight size={13} />{' '}{t_("Gaye")}</span><b className="neg">{money(report.spent)}</b></div>
+        <div><span>{t_("Bacha")}</span><b className={report.saved < 0 ? 'neg' : ''}>{money(report.saved)}</b></div>
       </div>
       {hasCat && <CatBudgetList catBudgets={catBudgets} byCat={report.byCat} max={3} />}
-      {!budget && !hasCat && <button className="bt-cta" onClick={onBudget}><Target size={18} /><span><b>Mahine ka budget rakho</b><small>Kul had aur har category (khana, safar, family...) ki alag had</small></span><ChevronRight size={16} /></button>}
-      {report.lent > 0 && <p className="mm-note">Is mahine {money(report.lent)} qarz diya: yeh kharcha nahi, budget mein nahi gina (wapas aana hai).</p>}
-      {report.khata > 0 && <p className="mm-note">Kharche mein {otherName ? `${otherName} wale khate` : 'dosti khaton'} ka aap ka hissa {money(report.khata)} bhi shamil hai</p>}
+      {!budget && !hasCat && <button className="bt-cta" onClick={onBudget}><Target size={18} /><span><b>{t_("Mahine ka budget rakho")}</b><small>{t_("Kul had aur har category (khana, safar, family...) ki alag had")}</small></span><ChevronRight size={16} /></button>}
+      {report.lent > 0 && <p className="mm-note">{t_("Is mahine")}{' '}{money(report.lent)}{' '}{t_("qarz diya: yeh kharcha nahi, budget mein nahi gina (wapas aana hai).")}</p>}
+      {report.khata > 0 && <p className="mm-note">{t_("Kharche mein")}{' '}{otherName ? t_("{0} wale khate", otherName) : t_("dosti khaton")}{' '}{t_("ka aap ka hissa")}{' '}{money(report.khata)}{' '}{t_("bhi shamil hai")}</p>}
     </section>
   );
 }
@@ -177,21 +178,21 @@ export function MeraHome({ mine, allTx, balances, report, worth, owedToMe, iOwe,
   return (
     <div className="screen">
       <section className="hero mera-hero">
-        <motion.button className={'hero-refresh' + (spin ? ' spin' : '')} whileTap={{ scale: 0.88 }} onClick={refresh} aria-label="Sab refresh karo"><RefreshCw size={17} /></motion.button>
-        <p className="private light"><Lock size={12} /> Sirf aap ko dikhta hai</p>
-        <p className="hero-line">Kul paisa</p>
+        <motion.button className={'hero-refresh' + (spin ? ' spin' : '')} whileTap={{ scale: 0.88 }} onClick={refresh} aria-label={t_("Sab refresh karo")}><RefreshCw size={17} /></motion.button>
+        <p className="private light"><Lock size={12} />{' '}{t_("Sirf aap ko dikhta hai")}</p>
+        <p className="hero-line">{t_("Kul paisa")}</p>
         <motion.p className="hero-amt" key={Math.round(worth.pkr)} initial={{ opacity: 0.4, y: 4 }} animate={{ opacity: 1, y: 0 }}>{money(worth.pkr)}</motion.p>
-        {needRate ? <button className="hero-link" onClick={onRates}>{Object.entries(worth.unconverted).map(([c, v]) => money(v, c)).join(', ')} alag hain: rate likho</button>
+        {needRate ? <button className="hero-link" onClick={onRates}>{Object.entries(worth.unconverted).map(([c, v]) => money(v, c)).join(', ')}{' '}{t_("alag hain: rate likho")}</button>
           : <RateLine accounts={accounts} rates={rates} live={live} prefs={mine.prefs} onRates={onRates} light />}
         <div className="worth-pills">
-          <button onClick={() => onGo('people')}><span>Logon par</span><b>{money(owedToMe)}</b></button>
-          <button onClick={() => onGo('people')}><span>Aap par</span><b>{money(iOwe)}</b></button>
+          <button onClick={() => onGo('people')}><span>{t_("Logon par")}</span><b>{money(owedToMe)}</b></button>
+          <button onClick={() => onGo('people')}><span>{t_("Aap par")}</span><b>{money(iOwe)}</b></button>
         </div>
-        {(owedToMe > 0 || iOwe > 0) && <p className="hero-net">Asal maaliyat (len-den mila kar): <b>{money(Math.round(worth.pkr + owedToMe - iOwe))}</b></p>}
-        {onSettle && <button className="hero-link" onClick={onSettle}><HandCoins size={14} /> Dost ka khata chukao</button>}
+        {(owedToMe > 0 || iOwe > 0) && <p className="hero-net">{t_("Asal maaliyat (len-den mila kar):")}{' '}<b>{money(Math.round(worth.pkr + owedToMe - iOwe))}</b></p>}
+        {onSettle && <button className="hero-link" onClick={onSettle}><HandCoins size={14} />{' '}{t_("Dost ka khata chukao")}</button>}
         <div className="quick4 colored">
           {[
-            ['expense', 'Kharcha', ArrowUpRight, 'q-out'], ['income', 'Aamdani', ArrowDownLeft, 'q-in'], ['transfer', 'Transfer', ArrowLeftRight, 'q-mv'], ['lend', 'Qarz', HandCoins, 'q-loan'],
+            ['expense', t_("Kharcha"), ArrowUpRight, 'q-out'], ['income', t_("Aamdani"), ArrowDownLeft, 'q-in'], ['transfer', t_("Transfer"), ArrowLeftRight, 'q-mv'], ['lend', t_("Qarz"), HandCoins, 'q-loan'],
           ].map(([t, l, I, c]) => (
             <motion.button key={t} className={c} whileTap={{ scale: 0.94 }} onClick={() => onAdd(t)}><span><I size={20} strokeWidth={2.3} /></span>{l}</motion.button>
           ))}
@@ -200,12 +201,12 @@ export function MeraHome({ mine, allTx, balances, report, worth, owedToMe, iOwe,
 
       <section className="home-accs">
         <header className="block-head">
-          <h2>Accounts</h2>
-          <button className="text-btn" onClick={onNewAccount}><Plus size={16} /> Naya</button>
+          <h2>{t_("Accounts")}</h2>
+          <button className="text-btn" onClick={onNewAccount}><Plus size={16} />{' '}{t_("Naya")}</button>
         </header>
         <div className="acc-grid">
           <AnimatePresence initial={false}>{accounts.map((a, i) => <AccCard key={idOf(a)} a={a} i={i} b={balances[idOf(a)] || 0} rates={rates} onOpen={onOpenAccount} onRemove={onRemoveAccount} />)}</AnimatePresence>
-          <motion.button className="acc-tile acc-add" whileTap={{ scale: 0.97 }} onClick={onNewAccount} layout><Plus size={20} /><span>Naya account</span></motion.button>
+          <motion.button className="acc-tile acc-add" whileTap={{ scale: 0.97 }} onClick={onNewAccount} layout><Plus size={20} /><span>{t_("Naya account")}</span></motion.button>
         </div>
       </section>
 
@@ -213,10 +214,10 @@ export function MeraHome({ mine, allTx, balances, report, worth, owedToMe, iOwe,
 
       <section className="list-block">
         <header className="block-head">
-          <h2>Taaza len-den</h2>
-          {allTx.length > 0 && <button className="text-btn" onClick={onAll}>Sab dekho <ChevronRight size={16} /></button>}
+          <h2>{t_("Taaza len-den")}</h2>
+          {allTx.length > 0 && <button className="text-btn" onClick={onAll}>{t_("Sab dekho")}{' '}<ChevronRight size={16} /></button>}
         </header>
-        {recent.length === 0 ? <div className="empty"><p>Abhi koi len-den nahi. Upar se kharcha ya aamdani likho.</p></div> : (
+        {recent.length === 0 ? <div className="empty"><p>{t_("Abhi koi len-den nahi. Upar se kharcha ya aamdani likho.")}</p></div> : (
           <div className="entries">{recent.map((t, i) => <TxnRow key={idOf(t)} t={t} i={i} accounts={mine.accounts} contacts={mine.contacts} otherName={otherName} onOpen={onOpenTxn} />)}</div>
         )}
       </section>
@@ -226,10 +227,10 @@ export function MeraHome({ mine, allTx, balances, report, worth, owedToMe, iOwe,
 
 /* ---------------- Accounts ---------------- */
 export const PURPOSES = [
-  { id: 'daily', label: 'Roz ka', short: '' },
-  { id: 'savings', label: 'Bachat', short: 'Bachat' },
-  { id: 'emergency', label: 'Emergency fund', short: 'Emergency' },
-  { id: 'invest', label: 'Invest', short: 'Invest' },
+  { id: 'daily', label: t_("Roz ka"), short: '' },
+  { id: 'savings', label: t_("Bachat"), short: t_("Bachat") },
+  { id: 'emergency', label: t_("Emergency fund"), short: t_("Emergency") },
+  { id: 'invest', label: t_("Invest"), short: t_("Invest") },
 ];
 const KIND_COL = { cash: '#15925C', bank: '#3442B8', wallet: '#C2410C', crypto: '#D4931A', other: '#7C3AED' };
 export function MeraAccounts({ mine, balances, worth, rates, live, owedToMe = 0, iOwe = 0, allTx = [], onOpenAccount, onNewAccount, onRates, onAdd, onRestore, onGo }) {
@@ -265,18 +266,18 @@ export function MeraAccounts({ mine, balances, worth, rates, live, owedToMe = 0,
   return (
     <div className="screen accs">
       <header className="page-head row">
-        <div><h1>Accounts</h1><p className="muted">{accounts.length} account{accounts.length === 1 ? '' : 's'}</p></div>
-        <button className="icon-btn ghost-i" onClick={toggle} aria-label={hide ? 'Raqam dikhao' : 'Raqam chhupao'}>{hide ? <EyeOff size={19} /> : <Eye size={19} />}</button>
+        <div><h1>{t_("Accounts")}</h1><p className="muted">{accounts.length === 1 ? t_("1 account") : t_("{0} accounts", accounts.length)}</p></div>
+        <button className="icon-btn ghost-i" onClick={toggle} aria-label={hide ? t_("Raqam dikhao") : t_("Raqam chhupao")}>{hide ? <EyeOff size={19} /> : <Eye size={19} />}</button>
       </header>
 
       <section className="acc-sum">
-        <span className="acc-sum-l">Asal maaliyat</span>
+        <span className="acc-sum-l">{t_("Asal maaliyat")}</span>
         <b className="acc-sum-v">{H(net)}</b>
-        <small className="acc-sum-s">Accounts + jo logon se milne − jo aap ne dene</small>
+        <small className="acc-sum-s">{t_("Accounts + jo logon se milne − jo aap ne dene")}</small>
         <div className="acc-sum-row">
-          <div><span>Accounts mein</span><b>{H(worth.pkr)}</b></div>
-          <button onClick={() => onGo?.('people')}><span>Milne hain</span><b className="pos">{H(owedToMe)}</b></button>
-          <button onClick={() => onGo?.('people')}><span>Dene hain</span><b className="negl">{H(iOwe)}</b></button>
+          <div><span>{t_("Accounts mein")}</span><b>{H(worth.pkr)}</b></div>
+          <button onClick={() => onGo?.('people')}><span>{t_("Milne hain")}</span><b className="pos">{H(owedToMe)}</b></button>
+          <button onClick={() => onGo?.('people')}><span>{t_("Dene hain")}</span><b className="negl">{H(iOwe)}</b></button>
         </div>
         {kinds.filter((g) => g.total > 0).length > 1 && (
           <>
@@ -284,12 +285,12 @@ export function MeraAccounts({ mine, balances, worth, rates, live, owedToMe = 0,
             <div className="acc-split-l">{kinds.filter((g) => g.total > 0).map((g) => <span key={g.k.id}><i style={{ background: KIND_COL[g.k.id] }} />{g.k.label} {Math.round((g.total / pos) * 100)}%</span>)}</div>
           </>
         )}
-        {Object.keys(worth.unconverted).length > 0 && <button className="hero-link" onClick={onRates}>{Object.entries(worth.unconverted).map(([c, v]) => money(v, c)).join(', ')} ka rate nahi: likho</button>}
+        {Object.keys(worth.unconverted).length > 0 && <button className="hero-link" onClick={onRates}>{Object.entries(worth.unconverted).map(([c, v]) => money(v, c)).join(', ')}{' '}{t_("ka rate nahi: likho")}</button>}
       </section>
 
       <div className="acc-actions">
-        <button onClick={() => onAdd('transfer')}><ArrowLeftRight size={17} /> Transfer</button>
-        <button onClick={onNewAccount}><Plus size={17} /> Naya account</button>
+        <button onClick={() => onAdd('transfer')}><ArrowLeftRight size={17} />{' '}{t_("Transfer")}</button>
+        <button onClick={onNewAccount}><Plus size={17} />{' '}{t_("Naya account")}</button>
       </div>
       <RateLine accounts={accounts} rates={rates} live={live} prefs={mine.prefs} onRates={onRates} />
 
@@ -308,11 +309,11 @@ export function MeraAccounts({ mine, balances, worth, rates, live, owedToMe = 0,
                   <InstBadge name={a.name} kind={a.kind} size={44} />
                   <span className="ac-card-m">
                     <span className="ac-card-n">{a.name}{pur && <em className={'pur ' + pur.id}>{pur.short}</em>}{a.currency !== 'PKR' && <em className="pur cur">{a.currency}</em>}</span>
-                    <span className="ac-card-f">{f ? <>{f.in > 0 && <i className="pos">+{H(f.in, a.currency).replace('Rs ', '')}</i>}{f.out > 0 && <i className="neg">−{H(f.out, a.currency).replace('Rs ', '')}</i>}<small>is mahine</small></> : <small>Is mahine koi len-den nahi</small>}</span>
+                    <span className="ac-card-f">{f ? <>{f.in > 0 && <i className="pos">+{H(f.in, a.currency).replace('Rs ', '')}</i>}{f.out > 0 && <i className="neg">−{H(f.out, a.currency).replace('Rs ', '')}</i>}<small>{t_("is mahine")}</small></> : <small>{t_("Is mahine koi len-den nahi")}</small>}</span>
                   </span>
                   <span className="ac-card-b">
                     <b className={b < 0 ? 'neg' : ''}>{H(b, a.currency)}</b>
-                    {pkr != null ? <small>≈ {H(pkr)}</small> : a.currency !== 'PKR' ? <small>rate nahi</small> : null}
+                    {pkr != null ? <small>≈ {H(pkr)}</small> : a.currency !== 'PKR' ? <small>{t_("rate nahi")}</small> : null}
                   </span>
                 </motion.button>
               );
@@ -323,11 +324,11 @@ export function MeraAccounts({ mine, balances, worth, rates, live, owedToMe = 0,
 
       {archived.length > 0 && (
         <section className="acc-group">
-          <button className="ac-old-t" onClick={() => setShowOld(!showOld)}>Band accounts ({archived.length}) <ChevronRight size={15} className={showOld ? 'rot' : ''} /></button>
+          <button className="ac-old-t" onClick={() => setShowOld(!showOld)}>{t_("Band accounts (")}{archived.length}) <ChevronRight size={15} className={showOld ? 'rot' : ''} /></button>
           {showOld && <div className="ac-cards">{archived.map((a) => (
             <div key={idOf(a)} className="ac-card old">
-              <span className="ac-card-m"><span className="ac-card-n">{a.name}</span><small>Purana hisaab mehfooz hai</small></span>
-              <button className="btn ghost small-g" onClick={() => onRestore?.(a)}>Wapas kholo</button>
+              <span className="ac-card-m"><span className="ac-card-n">{a.name}</span><small>{t_("Purana hisaab mehfooz hai")}</small></span>
+              <button className="btn ghost small-g" onClick={() => onRestore?.(a)}>{t_("Wapas kholo")}</button>
             </div>
           ))}</div>}
         </section>
@@ -351,7 +352,7 @@ export function MeraAnalytics({ mine, period, setPeriod, onPick, reportRange, re
   const daily = bk.length && bk[0].from === bk[0].to;
   const cats = Object.entries(r.byCat).sort((a, b) => b[1] - a[1]);
   const donut = cats.slice(0, cats.length > 6 ? 5 : 6).map(([id, v], i) => ({ id, v, label: catInfo(id).label, color: CAT_COLORS[i] }));
-  if (cats.length > 6) donut.push({ id: 'baqi', label: 'Baqi sab', v: cats.slice(5).reduce((a, [, v]) => a + v, 0), color: OTHER_COLOR });
+  if (cats.length > 6) donut.push({ id: 'baqi', label: t_("Baqi sab"), v: cats.slice(5).reduce((a, [, v]) => a + v, 0), color: OTHER_COLOR });
   const inc = Object.entries(r.inCat).sort((a, b) => b[1] - a[1]);
   // Raftar: jama hota kharcha (din ba din)
   const pace = useMemo(() => {
@@ -383,81 +384,81 @@ export function MeraAnalytics({ mine, period, setPeriod, onPick, reportRange, re
   const loans = r.lent || r.gotBack || r.borrowed || r.paidBack;
   return (
     <div className="screen">
-      <header className="page-head"><h1>Analytics</h1></header>
+      <header className="page-head"><h1>{t_("Analytics")}</h1></header>
       {coach && <MoneyManager coach={coach} me={me} online={online} onBudget={onBudget} onAccounts={onAccounts} />}
-      <h2 className="sec-title">Kisi bhi muddat ka hisaab</h2>
+      <h2 className="sec-title">{t_("Kisi bhi muddat ka hisaab")}</h2>
       <PeriodBar period={period} setPeriod={setPeriod} onPick={onPick} />
 
       <section className="panel a-sum">
         <div className="a-big">
-          <span>Kharcha</span>
+          <span>{t_("Kharcha")}</span>
           <motion.b key={r.spent} initial={{ opacity: 0.3, y: 6 }} animate={{ opacity: 1, y: 0 }}>{money(r.spent)}</motion.b>
-          {r.change != null && <em className={r.change > 0 ? 'up' : 'down'}>{r.change > 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />} {Math.abs(r.change)}% {r.change > 0 ? 'zyada' : 'kam'} pichli dafa se</em>}
+          {r.change != null && <em className={r.change > 0 ? 'up' : 'down'}>{r.change > 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />} {Math.abs(r.change)}% {r.change > 0 ? 'zyada' : 'kam'}{' '}{t_("pichli dafa se")}</em>}
         </div>
         <div className="mstats">
-          <div><span>Aamdani</span><b className="pos">{money(r.income)}</b></div>
-          <div><span>Bacha</span><b className={r.saved < 0 ? 'neg' : 'pos'}>{money(r.saved)}</b></div>
-          <div><span>Roz ka avg</span><b>{money(r.perDay)}</b></div>
+          <div><span>{t_("Aamdani")}</span><b className="pos">{money(r.income)}</b></div>
+          <div><span>{t_("Bacha")}</span><b className={r.saved < 0 ? 'neg' : 'pos'}>{money(r.saved)}</b></div>
+          <div><span>{t_("Roz ka avg")}</span><b>{money(r.perDay)}</b></div>
         </div>
         <div className="insights">
-          {topCat && <p><Flame size={16} /> Sab se zyada <b>{catInfo(topCat[0]).label}</b> par: {Math.round((topCat[1] / r.spent) * 100)}%</p>}
-          {r.income > 0 && <p><PiggyBank size={16} /> Aamdani ka <b>{Math.round((r.saved / r.income) * 100)}%</b> {r.saved >= 0 ? 'bacha' : 'zyada kharch hua'}</p>}
-          {projection != null && <p><Gauge size={16} /> Is raftar se {isMonth ? 'mahina' : 'ye muddat'} <b>{money(projection)}</b> par khatam hogi</p>}
-          {r.khata > 0 && <p><Users size={16} /> Is mein {otherName ? `${otherName} wale khate` : 'dosti khaton'} ka aap ka hissa <b>{money(r.khata)}</b>, apni apni category mein</p>}
-          {settled > 0 && <p><HandCoins size={16} /> Doston ko khata chukane ke {money(settled)} kharche mein nahi gine (warna do dafa ginte)</p>}
+          {topCat && <p><Flame size={16} />{' '}{t_("Sab se zyada")}{' '}<b>{catInfo(topCat[0]).label}</b>{' '}{t_("par:")}{' '}{Math.round((topCat[1] / r.spent) * 100)}%</p>}
+          {r.income > 0 && <p><PiggyBank size={16} />{' '}{t_("Aamdani ka")}{' '}<b>{Math.round((r.saved / r.income) * 100)}%</b> {r.saved >= 0 ? 'bacha' : t_("zyada kharch hua")}</p>}
+          {projection != null && <p><Gauge size={16} />{' '}{t_("Is raftar se")}{' '}{isMonth ? 'mahina' : t_("ye muddat")} <b>{money(projection)}</b>{' '}{t_("par khatam hogi")}</p>}
+          {r.khata > 0 && <p><Users size={16} />{' '}{t_("Is mein")}{' '}{otherName ? t_("{0} wale khate", otherName) : t_("dosti khaton")}{' '}{t_("ka aap ka hissa")}{' '}<b>{money(r.khata)}</b>{t_(", apni apni category mein")}</p>}
+          {settled > 0 && <p><HandCoins size={16} />{' '}{t_("Doston ko khata chukane ke")}{' '}{money(settled)}{' '}{t_("kharche mein nahi gine (warna do dafa ginte)")}</p>}
         </div>
       </section>
 
       {isMonth && (
         budget > 0 || Object.keys(catBudgets).length ? (
           <section className="panel budget">
-            <header className="panel-head row2"><h2>Budget</h2><button className="text-btn" onClick={onBudget}>Badlo</button></header>
+            <header className="panel-head row2"><h2>{t_("Budget")}</h2><button className="text-btn" onClick={onBudget}>{t_("Badlo")}</button></header>
             {budget > 0 && <><div className="b-bar"><motion.i className={r.spent > budget ? 'over' : r.spent > budget * 0.8 ? 'warn' : ''} initial={{ width: 0 }} animate={{ width: Math.min(100, (r.spent / budget) * 100) + '%' }} /></div>
             <p className="b-line"><b>{money(r.spent)}</b> / {money(budget)} ({Math.round((r.spent / budget) * 100)}%)</p></>}
-            {!(budget > 0) ? null : r.spent > budget ? <p className="b-msg over">Budget se {money(r.spent - budget)} zyada ho gaya. Ab hath rok lo.</p>
-              : cur ? <p className="b-msg">{money(budget - r.spent)} baqi. {left > 0 ? <>Agle {left} din mein roz <b>{money(Math.floor((budget - r.spent) / left))}</b> tak chala sakte ho.</> : null}</p>
-                : <p className="b-msg">{money(budget - r.spent)} bach gaye. Shabash.</p>}
-            {budget > 0 && projection != null && projection > budget && r.spent <= budget && <p className="b-msg warn">Dhyan: is raftar se mahina budget se {money(projection - budget)} upar jayega.</p>}
-            {Object.keys(catBudgets).length > 0 && <><p className="cbl-h">Har category</p><CatBudgetList catBudgets={catBudgets} byCat={r.byCat} /></>}
+            {!(budget > 0) ? null : r.spent > budget ? <p className="b-msg over">{t_("Budget se")}{' '}{money(r.spent - budget)}{' '}{t_("zyada ho gaya. Ab hath rok lo.")}</p>
+              : cur ? <p className="b-msg">{t_("{0} baqi.", money(budget - r.spent))}{' '}{left > 0 ? <>{t_("Agle")}{' '}{left}{' '}{t_("din mein roz")}{' '}<b>{money(Math.floor((budget - r.spent) / left))}</b>{' '}{t_("tak chala sakte ho.")}</> : null}</p>
+                : <p className="b-msg">{money(budget - r.spent)}{' '}{t_("bach gaye. Shabash.")}</p>}
+            {budget > 0 && projection != null && projection > budget && r.spent <= budget && <p className="b-msg warn">{t_("Dhyan: is raftar se mahina budget se")}{' '}{money(projection - budget)}{' '}{t_("upar jayega.")}</p>}
+            {Object.keys(catBudgets).length > 0 && <><p className="cbl-h">{t_("Har category")}</p><CatBudgetList catBudgets={catBudgets} byCat={r.byCat} /></>}
           </section>
         ) : (
-          <button className="panel budget-cta" onClick={onBudget}><Target size={20} /><span><b>Mahine ka budget rakho</b><small>Pata chalta rahega kitna baqi hai aur roz kitna chala sakte ho</small></span><ChevronRight size={18} /></button>
+          <button className="panel budget-cta" onClick={onBudget}><Target size={20} /><span><b>{t_("Mahine ka budget rakho")}</b><small>{t_("Pata chalta rahega kitna baqi hai aur roz kitna chala sakte ho")}</small></span><ChevronRight size={18} /></button>
         )
       )}
 
-      {r.spent === 0 && r.income === 0 ? <div className="empty"><p>Is muddat mein kuch nahi likha.</p></div> : null}
+      {r.spent === 0 && r.income === 0 ? <div className="empty"><p>{t_("Is muddat mein kuch nahi likha.")}</p></div> : null}
 
       {pace && r.spent > 0 && (
         <section className="panel">
-          <header className="panel-head"><h2>Kharche ki raftar</h2><p className="muted">Din ba din jama hota kharcha, pichli dafa ke muqable</p></header>
+          <header className="panel-head"><h2>{t_("Kharche ki raftar")}</h2><p className="muted">{t_("Din ba din jama hota kharcha, pichli dafa ke muqable")}</p></header>
           <PaceLine now={pace.now} prev={pace.prev} limit={isMonth ? budget : 0} labels={[fmtDay(r.from), fmtDay(r.to)]} />
         </section>
       )}
 
       {r.spent > 0 && (
         <section className="panel">
-          <header className="panel-head"><h2>{daily ? 'Roz ka kharcha' : bk.length && daysBetween(bk[0].from, bk[0].to) > 7 ? 'Har mahine ka kharcha' : 'Har hafte ka kharcha'}</h2></header>
+          <header className="panel-head"><h2>{daily ? t_("Roz ka kharcha") : bk.length && daysBetween(bk[0].from, bk[0].to) > 7 ? t_("Har mahine ka kharcha") : t_("Har hafte ka kharcha")}</h2></header>
           <Bars data={bars} avg={bars.length > 1 ? Math.round(bars.reduce((a, b) => a + b.v, 0) / bars.length) : 0} highlight={daily ? t : null} />
         </section>
       )}
 
       {donut.length > 0 && (
         <section className="panel">
-          <header className="panel-head"><h2>Kis cheez par kharcha</h2></header>
+          <header className="panel-head"><h2>{t_("Kis cheez par kharcha")}</h2></header>
           <Donut items={donut} total={r.spent} centerLabel="Kul kharcha" />
         </section>
       )}
 
       {r.days >= 7 && r.spent > 0 && (
         <section className="panel">
-          <header className="panel-head"><h2>Kis din zyada kharcha</h2><p className="muted">Hafte ke har din ka jama</p></header>
+          <header className="panel-head"><h2>{t_("Kis din zyada kharcha")}</h2><p className="muted">{t_("Hafte ke har din ka jama")}</p></header>
           <Bars data={wdays} height={130} color="#E0A021" />
         </section>
       )}
 
       {r.top.length > 0 && (
         <section className="panel">
-          <header className="panel-head"><h2>Sab se bare kharche</h2></header>
+          <header className="panel-head"><h2>{t_("Sab se bare kharche")}</h2></header>
           <ol className="top-list">
             {r.top.map((x, i) => {
               const c = catInfo(x.category || 'other'); const I = c.icon;
@@ -469,7 +470,7 @@ export function MeraAnalytics({ mine, period, setPeriod, onPick, reportRange, re
 
       {inc.length > 0 && (
         <section className="panel">
-          <header className="panel-head"><h2>Aamdani kahan se</h2></header>
+          <header className="panel-head"><h2>{t_("Aamdani kahan se")}</h2></header>
           <div className="cats">
             {inc.map(([id, v]) => {
               const c = catInfo(id, 'income'); const I = c.icon;
@@ -487,16 +488,16 @@ export function MeraAnalytics({ mine, period, setPeriod, onPick, reportRange, re
 
       {loans ? (
         <section className="panel">
-          <header className="panel-head"><h2>Qarz is muddat mein</h2></header>
+          <header className="panel-head"><h2>{t_("Qarz is muddat mein")}</h2></header>
           <div className="mstats four">
-            <div><span>Diya</span><b>{money(r.lent)}</b></div><div><span>Wapas mila</span><b className="pos">{money(r.gotBack)}</b></div>
-            <div><span>Liya</span><b>{money(r.borrowed)}</b></div><div><span>Lautaya</span><b>{money(r.paidBack)}</b></div>
+            <div><span>{t_("Diya")}</span><b>{money(r.lent)}</b></div><div><span>{t_("Wapas mila")}</span><b className="pos">{money(r.gotBack)}</b></div>
+            <div><span>{t_("Liya")}</span><b>{money(r.borrowed)}</b></div><div><span>{t_("Lautaya")}</span><b>{money(r.paidBack)}</b></div>
           </div>
         </section>
       ) : null}
 
       <section className="panel">
-        <header className="panel-head row2"><h2>Pichle 6 mahine</h2><span className="legend"><i className="l-out" /> Kharcha <i className="l-in" /> Aamdani</span></header>
+        <header className="panel-head row2"><h2>{t_("Pichle 6 mahine")}</h2><span className="legend"><i className="l-out" />{' '}{t_("Kharcha")}{' '}<i className="l-in" />{' '}{t_("Aamdani")}</span></header>
         <div className="trend">
           {trend.map((x) => (
             <button key={x.k} className={'trend-col' + (period.kind === 'month' && period.from.startsWith(x.k) ? ' on' : '')} onClick={() => setPeriod(periodOf('month', x.k + '-01'))}>
@@ -511,8 +512,8 @@ export function MeraAnalytics({ mine, period, setPeriod, onPick, reportRange, re
       </section>
 
       <div className="mera-foot">
-        <button className="btn ghost wide" onClick={() => onPdf(period)}><FileDown size={18} /> Is muddat ki PDF</button>
-        <p className="hint center">PDF ko Claude ya ChatGPT ko de kar mashwara le sakte hain.</p>
+        <button className="btn ghost wide" onClick={() => onPdf(period)}><FileDown size={18} />{' '}{t_("Is muddat ki PDF")}</button>
+        <p className="hint center">{t_("PDF ko Claude ya ChatGPT ko de kar mashwara le sakte hain.")}</p>
       </div>
     </div>
   );
@@ -554,30 +555,30 @@ export function MeraTxns({ mine, allTx, rates, period, setPeriod, onPick, onOpen
   return (
     <div className="screen">
       <header className="page-head row">
-        <div><h1>Len-den</h1><p className="muted">{list.length} entries</p></div>
-        <button className="btn ghost small-g" onClick={() => onPdf(period)}><FileDown size={16} /> PDF</button>
+        <div><h1>{t_("Len-den")}</h1><p className="muted">{t_("{0} entries", list.length)}</p></div>
+        <button className="btn ghost small-g" onClick={() => onPdf(period)}><FileDown size={16} />{' '}{t_("PDF")}</button>
       </header>
       <PeriodBar period={period} setPeriod={setPeriod} onPick={onPick} withAll />
       <div className="tx-tot">
-        <div><span>Aaye</span><b className="pos">+{money(tot.i).replace('Rs ', 'Rs ')}</b></div>
-        <div><span>Gaye</span><b className="neg">−{money(tot.o)}</b></div>
-        <div><span>Farq</span><b className={tot.i - tot.o < 0 ? 'neg' : 'pos'}>{money(tot.i - tot.o)}</b></div>
+        <div><span>{t_("Aaye")}</span><b className="pos">+{money(tot.i).replace('Rs ', 'Rs ')}</b></div>
+        <div><span>{t_("Gaye")}</span><b className="neg">−{money(tot.o)}</b></div>
+        <div><span>{t_("Farq")}</span><b className={tot.i - tot.o < 0 ? 'neg' : 'pos'}>{money(tot.i - tot.o)}</b></div>
       </div>
       <label className="search">
         <Search size={19} className="s-icon" />
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Dhoondo: bijli, Ali, 5000..." />
-        {q && <button className="icon-btn s-clear" onClick={() => setQ('')} aria-label="Saaf karo"><X size={17} /></button>}
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t_("Dhoondo: bijli, Ali, 5000...")} />
+        {q && <button className="icon-btn s-clear" onClick={() => setQ('')} aria-label={t_("Saaf karo")}><X size={17} /></button>}
       </label>
       <div className="scroller">
-        {[['all', 'Sab'], ['expense', 'Kharche'], ['income', 'Aamdani'], ['transfer', 'Transfer'], ['loan', 'Qarz'], ['khata', otherName]].map(([id, l]) => (
+        {[['all', t_("Sab")], ['expense', t_("Kharche")], ['income', t_("Aamdani")], ['transfer', t_("Transfer")], ['loan', t_("Qarz")], ['khata', otherName]].map(([id, l]) => (
           <button key={id} className={'chip ghost' + (type === id ? ' on' : '')} onClick={() => setType(id)}>{l}</button>
         ))}
       </div>
       <div className="scroller">
-        <button className={'chip' + (acc === 'all' ? ' on' : '')} onClick={() => setAcc('all')}>Sab accounts</button>
+        <button className={'chip' + (acc === 'all' ? ' on' : '')} onClick={() => setAcc('all')}>{t_("Sab accounts")}</button>
         {mine.accounts.filter((a) => !a.archived).map((a) => <button key={idOf(a)} className={'chip' + (acc === idOf(a) ? ' on' : '')} onClick={() => setAcc(idOf(a))}>{a.name}</button>)}
       </div>
-      {list.length === 0 ? <div className="empty"><p>Is muddat mein kuch nahi mila.</p></div> : groupByDay(list).map((g) => {
+      {list.length === 0 ? <div className="empty"><p>{t_("Is muddat mein kuch nahi mila.")}</p></div> : groupByDay(list).map((g) => {
         const n = dayNet(g.items);
         return (
           <section key={g.day} className="day-group">
@@ -595,25 +596,25 @@ const withPKR = (v, cur, rates) => { const p = cur !== 'PKR' ? toPKR(v, cur, rat
 export function MeraPeople({ mine, people, dostKhate = [], me, rates = {}, onOpenContact, onNewContact, onOpenShared }) {
   const contacts = mine.contacts.filter((c) => !c.archived);
   const netOf = (k) => Math.round(((k.lene || 0) - (k.dene || 0)) * 100) / 100;
-  const lineOf = (k) => { const n = netOf(k); if (!n) return 'Hisaab barabar'; if (k.type === 'group') return n > 0 ? `Group mein ${money(n)} lene hain` : `Group mein ${money(-n)} dene hain`; return n < 0 ? `Aap ne ${money(-n)} dene hain` : `${k.name} ne aap ko ${money(n)} dene hain`; };
+  const lineOf = (k) => { const n = netOf(k); if (!n) return t_("Hisaab barabar"); if (k.type === 'group') return n > 0 ? t_("Group mein {0} lene hain", money(n)) : t_("Group mein {0} dene hain", money(-n)); return n < 0 ? t_("Aap ne {0} dene hain", money(-n)) : t_("{0} ne aap ko {1} dene hain", k.name, money(n)); };
   return (
     <div className="screen">
       <header className="page-head row">
-        <div><h1>Khate</h1><p className="muted">Kis ne kis ko kitna dena hai</p></div>
-        <button className="btn ghost small-g" onClick={onNewContact}><Plus size={16} /> Banda</button>
+        <div><h1>{t_("Khate")}</h1><p className="muted">{t_("Kis ne kis ko kitna dena hai")}</p></div>
+        <button className="btn ghost small-g" onClick={onNewContact}><Plus size={16} />{' '}{t_("Banda")}</button>
       </header>
       {dostKhate.map((k) => (
         <motion.button key={k.id} className="dosti-card" whileTap={{ scale: 0.98 }} onClick={() => onOpenShared(k.id)}>
           <span className="who-av" style={{ '--c': k.color }}>{k.name[0]}</span>
           <span className="entry-main">
-            <span className="entry-title">{k.name} <span className="pill mute">{k.type === 'group' ? 'Group' : 'Dosti khata'}</span></span>
+            <span className="entry-title">{k.name} <span className="pill mute">{k.type === 'group' ? t_("Group") : t_("Dosti khata")}</span></span>
             <span className={'entry-sub ' + (!netOf(k) ? '' : netOf(k) < 0 ? 'neg' : 'pos')}>{lineOf(k)}</span>
           </span>
           <ChevronRight size={18} className="muted-i" />
         </motion.button>
       ))}
       {contacts.length === 0 ? (
-        <div className="empty"><p>Kisi aur ko qarz diya ya liya? Banda jodo, phir har len-den tareekh ke saath yahan.</p><button className="btn primary" onClick={onNewContact}><Plus size={18} /> Banda jodo</button></div>
+        <div className="empty"><p>{t_("Kisi aur ko qarz diya ya liya? Banda jodo, phir har len-den tareekh ke saath yahan.")}</p><button className="btn primary" onClick={onNewContact}><Plus size={18} />{' '}{t_("Banda jodo")}</button></div>
       ) : (
         <div className="entries">
           {contacts.map((c) => {
@@ -624,7 +625,7 @@ export function MeraPeople({ mine, people, dostKhate = [], me, rates = {}, onOpe
                 <span className="who-av sm" style={{ '--c': '#5B6BD8' }}>{c.name[0]}</span>
                 <span className="entry-main">
                   <span className="entry-title">{c.name}</span>
-                  <span className={'entry-sub ' + (bal[0]?.[1] > 0 ? 'pos' : bal.length ? 'neg' : '')}>{bal.length === 0 ? 'Hisaab barabar' : bal.map(([cur, v]) => (v > 0 ? `Aap ko ${withPKR(v, cur, rates)} dene hain` : `Aap ne ${withPKR(-v, cur, rates)} dene hain`)).join(', ')}</span>
+                  <span className={'entry-sub ' + (bal[0]?.[1] > 0 ? 'pos' : bal.length ? 'neg' : '')}>{bal.length === 0 ? t_("Hisaab barabar") : bal.map(([cur, v]) => (v > 0 ? t_("Aap ko {0} dene hain", withPKR(v, cur, rates)) : t_("Aap ne {0} dene hain", withPKR(-v, cur, rates)))).join(', ')}</span>
                 </span>
                 <ChevronRight size={18} className="muted-i" />
               </button>
@@ -655,19 +656,19 @@ export function AllTxns({ mine, allTx, otherName, onOpen }) {
     <div className="all-tx">
       <label className="search">
         <Search size={19} className="s-icon" />
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Dhoondo: bijli, Ali, 5000..." />
-        {q && <button className="icon-btn s-clear" onClick={() => setQ('')} aria-label="Saaf karo"><X size={17} /></button>}
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t_("Dhoondo: bijli, Ali, 5000...")} />
+        {q && <button className="icon-btn s-clear" onClick={() => setQ('')} aria-label={t_("Saaf karo")}><X size={17} /></button>}
       </label>
       <div className="scroller">
-        {[['all', 'Sab'], ['expense', 'Kharche'], ['income', 'Aamdani'], ['transfer', 'Transfer'], ['loan', 'Qarz'], ['khata', otherName]].map(([id, l]) => (
+        {[['all', t_("Sab")], ['expense', t_("Kharche")], ['income', t_("Aamdani")], ['transfer', t_("Transfer")], ['loan', t_("Qarz")], ['khata', otherName]].map(([id, l]) => (
           <button key={id} className={'chip ghost' + (type === id ? ' on' : '')} onClick={() => setType(id)}>{l}</button>
         ))}
       </div>
       <div className="scroller">
-        <button className={'chip' + (acc === 'all' ? ' on' : '')} onClick={() => setAcc('all')}>Sab accounts</button>
+        <button className={'chip' + (acc === 'all' ? ' on' : '')} onClick={() => setAcc('all')}>{t_("Sab accounts")}</button>
         {mine.accounts.map((a) => <button key={idOf(a)} className={'chip' + (acc === idOf(a) ? ' on' : '')} onClick={() => setAcc(idOf(a))}>{a.name}</button>)}
       </div>
-      {list.length === 0 ? <div className="empty"><p>Kuch nahi mila.</p></div> : groupByDay(list).map((g) => (
+      {list.length === 0 ? <div className="empty"><p>{t_("Kuch nahi mila.")}</p></div> : groupByDay(list).map((g) => (
         <section key={g.day} className="day-group">
           <h3>{dayLabel(g.day)}</h3>
           <div className="entries">{g.items.map((t, i) => <TxnRow key={idOf(t)} t={t} i={i} accounts={mine.accounts} contacts={mine.contacts} otherName={otherName} onOpen={onOpen} />)}</div>
@@ -694,17 +695,17 @@ export function AccountDetail({ a, balance, mine, allTx, rates, otherName, onOpe
         </div>
       </div>
       <div className="btn-row">
-        <button className="btn ghost" onClick={() => onAdd('expense')}>Kharcha</button>
-        <button className="btn ghost" onClick={() => onAdd('income')}>Aamdani</button>
-        <button className="btn ghost" onClick={onAdjust}>Balance theek karo</button>
+        <button className="btn ghost" onClick={() => onAdd('expense')}>{t_("Kharcha")}</button>
+        <button className="btn ghost" onClick={() => onAdd('income')}>{t_("Aamdani")}</button>
+        <button className="btn ghost" onClick={onAdjust}>{t_("Balance theek karo")}</button>
       </div>
-      {list.length === 0 ? <p className="muted center">Is account mein abhi koi len-den nahi.</p> : groupByDay(list).map((g) => (
+      {list.length === 0 ? <p className="muted center">{t_("Is account mein abhi koi len-den nahi.")}</p> : groupByDay(list).map((g) => (
         <section key={g.day} className="day-group">
           <h3>{dayLabel(g.day)}</h3>
           <div className="entries">{g.items.map((t, i) => <TxnRow key={idOf(t)} t={t} i={i} accounts={mine.accounts} contacts={mine.contacts} otherName={otherName} onOpen={onOpen} />)}</div>
         </section>
       ))}
-      <button className="btn ghost wide" onClick={onEdit}>Account badlo</button>
+      <button className="btn ghost wide" onClick={onEdit}>{t_("Account badlo")}</button>
     </div>
   );
 }
@@ -716,7 +717,7 @@ export function ContactDetail({ c, ledger, mine, rates = {}, onOpen, onAdd, onEd
   const remind = () => {
     const [cur, v] = bal.find(([, x]) => x > 0) || [];
     if (!v) return;
-    const text = `Assalam o Alaikum ${c.name}! Mere hisaab se aap ne ${money(v, cur)} wapas dene hain. Jab aasani ho, bhej dijiye. Shukriya!`;
+    const text = t_("Assalam o Alaikum {0}! Mere hisaab se aap ne {1} wapas dene hain. Jab aasani ho, bhej dijiye. Shukriya!", c.name, money(v, cur));
     const phone = String(c.phone || '').replace(/\D/g, '').replace(/^0/, '92');
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank');
   };
@@ -726,34 +727,34 @@ export function ContactDetail({ c, ledger, mine, rates = {}, onOpen, onAdd, onEd
         <span className="who-av" style={{ '--c': '#5B6BD8', width: 54, height: 54, fontSize: 22 }}>{c.name[0]}</span>
         <div>
           <p className="detail-title big">{c.name}</p>
-          {bal.length === 0 ? <p className="detail-date">Hisaab barabar hai</p> : bal.map(([cur, v]) => (
-            <p key={cur} className={'contact-bal ' + (v > 0 ? 'pos' : 'neg')}>{v > 0 ? `Aap ko ${money(v, cur)} wapas dene hain` : `Aap ne ${money(-v, cur)} wapas dene hain`}
-              {cur !== 'PKR' && toPKR(v, cur, rates) != null && <small className="conv">≈ {money(Math.abs(toPKR(v, cur, rates)))} aaj ke rate par (1 {cur} = {money(rates[cur])})</small>}</p>
+          {bal.length === 0 ? <p className="detail-date">{t_("Hisaab barabar hai")}</p> : bal.map(([cur, v]) => (
+            <p key={cur} className={'contact-bal ' + (v > 0 ? 'pos' : 'neg')}>{v > 0 ? t_("Aap ko {0} wapas dene hain", money(v, cur)) : t_("Aap ne {0} wapas dene hain", money(-v, cur))}
+              {cur !== 'PKR' && toPKR(v, cur, rates) != null && <small className="conv">≈ {money(Math.abs(toPKR(v, cur, rates)))}{' '}{t_("aaj ke rate par (1")}{' '}{cur} = {money(rates[cur])})</small>}</p>
           ))}
         </div>
       </div>
       <div className="btn-row">
-        <button className="btn ghost" onClick={() => onAdd('lend')}>Qarz diya</button>
-        <button className="btn ghost" onClick={() => onAdd('got_back')}>Wapas mila</button>
-        <button className="btn ghost" onClick={() => onAdd('borrow')}>Qarz liya</button>
-        <button className="btn ghost" onClick={() => onAdd('paid_back')}>Wapas diya</button>
+        <button className="btn ghost" onClick={() => onAdd('lend')}>{t_("Qarz diya")}</button>
+        <button className="btn ghost" onClick={() => onAdd('got_back')}>{t_("Wapas mila")}</button>
+        <button className="btn ghost" onClick={() => onAdd('borrow')}>{t_("Qarz liya")}</button>
+        <button className="btn ghost" onClick={() => onAdd('paid_back')}>{t_("Wapas diya")}</button>
       </div>
-      {bal.some(([, v]) => v > 0) && <button className="hero-link dark" onClick={remind}><MessageCircle size={15} /> WhatsApp par yaad dilao</button>}
-      {hist.length === 0 ? <p className="muted center">Abhi koi len-den nahi.</p> : (
+      {bal.some(([, v]) => v > 0) && <button className="hero-link dark" onClick={remind}><MessageCircle size={15} />{' '}{t_("WhatsApp par yaad dilao")}</button>}
+      {hist.length === 0 ? <p className="muted center">{t_("Abhi koi len-den nahi.")}</p> : (
         <div className="ledger">
-          <div className="ledger-head"><span>Tareekh</span><span>Kya hua</span><span>Raqam</span><span>Baqi</span></div>
+          <div className="ledger-head"><span>{t_("Tareekh")}</span><span>{t_("Kya hua")}</span><span>{t_("Raqam")}</span><span>{t_("Baqi")}</span></div>
           {hist.map((h) => (
             <button key={idOf(h)} className="ledger-row" onClick={() => onOpen(h)}>
               <span>{shortDay(h.date)}</span>
-              <span>{TYPES[h.type].label}{!h.accountId ? <small>Purana</small> : null}{h.note ? <small>{h.note}</small> : null}</span>
+              <span>{TYPES[h.type].label}{!h.accountId ? <small>{t_("Purana")}</small> : null}{h.note ? <small>{h.note}</small> : null}</span>
               <span className={h.delta > 0 ? 'pos' : 'neg'}>{h.delta > 0 ? '+' : '−'}{money(Math.abs(h.delta), h.currency).replace('Rs ', '')}</span>
               <span>{money(h.running, h.currency).replace('Rs ', '')}</span>
             </button>
           ))}
-          <p className="hint">+ matlab {c.name} par aap ke paise barhe, − matlab ghate. "Baqi" us din ke baad ka hisaab.</p>
+          <p className="hint">{t_("+ matlab")}{' '}{c.name}{' '}{t_("par aap ke paise barhe, − matlab ghate. \"Baqi\" us din ke baad ka hisaab.")}</p>
         </div>
       )}
-      <button className="btn ghost wide" onClick={onEdit}>Naam / phone badlo</button>
+      <button className="btn ghost wide" onClick={onEdit}>{t_("Naam / phone badlo")}</button>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 // Money Manager ka dimagh: saara hisaab phone par (server par koi bojh nahi, offline bhi chalta hai).
 // AI sirf in numbers ko aasaan zabaan mein samjhata hai; koi raqam AI khud nahi banata.
+import { t_ } from '../i18n.js';
 import { rangeReport, addDays, daysBetween, toPKR, idOf } from '../../server/money.js';
 
 // Har mahine lazmi (zaroori) kharche, aur un mein se jo har mahine ek dafa jate hain (kiraya, bill...)
@@ -144,35 +145,35 @@ export function buildCoach({ mine, spend = [], rates = {}, balances = {}, owedTo
   // ---------- Seedhe mashwaray (AI ke bina bhi) ----------
   const tips = [];
   if (budget > 0) {
-    if (month.over > 0) tips.push({ tone: 'warn', key: 'over', text: `Mahine ka budget Rs ${month.over.toLocaleString('en-PK')} se paar ho chuka. Baqi ${daysLeft} din sirf zaroori kharcha.` });
-    else if (month.fixedPush) tips.push({ tone: 'warn', key: 'fixed', text: `Har mahine wale pakke kharche (Rs ${R(fixedLeft).toLocaleString('en-PK')}, jaise kiraya / bill) abhi baqi hain: un ke aate hi budget paar ho jayega.` });
-    else if (month.crossDate) tips.push({ tone: 'warn', key: 'cross', text: `Is raftar se budget ${dayName(month.crossDate, t)} paar ho jayega (mahine ke aakhir tak ~Rs ${month.projOver.toLocaleString('en-PK')} upar). Roz Rs ${month.safePerDay.toLocaleString('en-PK')} tak rakho.` });
-    else if (dayIdx >= 5) tips.push({ tone: 'good', key: 'ontrack', text: `Budget ke andar ho. Is raftar se mahina ~Rs ${projected.toLocaleString('en-PK')} par khatam hoga.` });
+    if (month.over > 0) tips.push({ tone: 'warn', key: 'over', text: t_("Mahine ka budget Rs {0} se paar ho chuka. Baqi {1} din sirf zaroori kharcha.", month.over.toLocaleString('en-PK'), daysLeft) });
+    else if (month.fixedPush) tips.push({ tone: 'warn', key: 'fixed', text: t_("Har mahine wale pakke kharche (Rs {0}, jaise kiraya / bill) abhi baqi hain: un ke aate hi budget paar ho jayega.", R(fixedLeft).toLocaleString('en-PK')) });
+    else if (month.crossDate) tips.push({ tone: 'warn', key: 'cross', text: t_("Is raftar se budget {0} paar ho jayega (mahine ke aakhir tak ~Rs {1} upar). Roz Rs {2} tak rakho.", dayName(month.crossDate, t), month.projOver.toLocaleString('en-PK'), month.safePerDay.toLocaleString('en-PK')) });
+    else if (dayIdx >= 5) tips.push({ tone: 'good', key: 'ontrack', text: t_("Budget ke andar ho. Is raftar se mahina ~Rs {0} par khatam hoga.", projected.toLocaleString('en-PK')) });
   }
   for (const c of month.cats.slice(0, 2)) {
-    if (c.spent > c.lim) tips.push({ tone: 'warn', key: 'cat-' + c.id, cat: c.id, text: `{cat} ki had se Rs ${(c.spent - c.lim).toLocaleString('en-PK')} upar.` });
-    else if (c.crossDate) tips.push({ tone: 'warn', key: 'catx-' + c.id, cat: c.id, text: `{cat} ki had ${dayName(c.crossDate, t)} khatam ho jayegi.` });
+    if (c.spent > c.lim) tips.push({ tone: 'warn', key: 'cat-' + c.id, cat: c.id, text: t_("{cat} ki had se Rs {0} upar.", (c.spent - c.lim).toLocaleString('en-PK')) });
+    else if (c.crossDate) tips.push({ tone: 'warn', key: 'catx-' + c.id, cat: c.id, text: t_("{cat} ki had {0} khatam ho jayegi.", dayName(c.crossDate, t)) });
   }
   if (week.change != null && week.change >= 20 && week.spent - week.prevSame > 500) {
     const up = week.catDelta.find((c) => c.diff > 0);
-    tips.push({ tone: 'warn', key: 'weekup', cat: up?.id, text: `Is hafte kharcha pichle hafte se ${week.change}% zyada${up ? `, sab se zyada {cat} mein (+Rs ${up.diff.toLocaleString('en-PK')})` : ''}.` });
+    tips.push({ tone: 'warn', key: 'weekup', cat: up?.id, text: t_("Is hafte kharcha pichle hafte se {0}% zyada{1}.", week.change, up ? t_(", sab se zyada {cat} mein (+Rs {0})", up.diff.toLocaleString('en-PK')) : '') });
   } else if (week.change != null && week.change <= -15 && week.prevSame > 0) {
-    tips.push({ tone: 'good', key: 'weekdown', text: `Shabash! Is hafte kharcha pichle hafte se ${Math.abs(week.change)}% kam.` });
+    tips.push({ tone: 'good', key: 'weekdown', text: t_("Shabash! Is hafte kharcha pichle hafte se {0}% kam.", Math.abs(week.change)) });
   }
   if (month.income > 0) {
     const rate = R(((month.income - month.spent) / month.income) * 100);
-    if (rate >= 20) tips.push({ tone: 'good', key: 'saverate', text: `Is mahine aamdani ka ${rate}% abhi tak bacha hua hai.` });
-    if (leftThisMonth != null && leftThisMonth < 0) tips.push({ tone: 'warn', key: 'neg', text: `Andaza: is mahine kharcha aamdani se Rs ${Math.abs(leftThisMonth).toLocaleString('en-PK')} zyada ho jayega.` });
-  } else if (!avgIncome) tips.push({ tone: 'tip', key: 'income', text: 'Apni aamdani (tankhwah, freelance) bhi likho, taake bachat aur plan ka sahi hisaab ban sake.' });
+    if (rate >= 20) tips.push({ tone: 'good', key: 'saverate', text: t_("Is mahine aamdani ka {0}% abhi tak bacha hua hai.", rate) });
+    if (leftThisMonth != null && leftThisMonth < 0) tips.push({ tone: 'warn', key: 'neg', text: t_("Andaza: is mahine kharcha aamdani se Rs {0} zyada ho jayega.", Math.abs(leftThisMonth).toLocaleString('en-PK')) });
+  } else if (!avgIncome) tips.push({ tone: 'tip', key: 'income', text: t_("Apni aamdani (tankhwah, freelance) bhi likho, taake bachat aur plan ka sahi hisaab ban sake.") });
   if (saveGoal > 0 && month.income > 0) {
     const saved = month.income - month.spent;
-    if (saved < saveGoal) tips.push({ tone: 'tip', key: 'goal', text: `Bachat ka nishana Rs ${saveGoal.toLocaleString('en-PK')}: abhi Rs ${Math.max(0, R(saved)).toLocaleString('en-PK')} bache hain.` });
+    if (saved < saveGoal) tips.push({ tone: 'tip', key: 'goal', text: t_("Bachat ka nishana Rs {0}: abhi Rs {1} bache hain.", saveGoal.toLocaleString('en-PK'), Math.max(0, R(saved)).toLocaleString('en-PK')) });
   }
-  if (!efMarked && essentialMonthly > 0) tips.push({ tone: 'tip', key: 'ef', text: `Emergency fund ke liye ek alag account rakho (kam az kam ${efMonths} mahine ka zaroori kharcha: ~Rs ${efTarget.toLocaleString('en-PK')}). Accounts mein us ko "Emergency" chuno.` });
-  else if (efMarked && efHave < efTarget) tips.push({ tone: 'tip', key: 'ef2', text: `Emergency fund ${ef.pct}% bhara hai (${ef.covered} mahine ka kharcha). Har mahine thora daalte raho.` });
-  if (debt.dene > 0) tips.push({ tone: 'tip', key: 'debt', text: `Aap ne logon / khaton ka Rs ${debt.dene.toLocaleString('en-PK')} dena hai. ${plan?.debt ? `Har mahine Rs ${plan.debt.toLocaleString('en-PK')} chuka do.` : 'Pehle yeh chuka do.'}` });
+  if (!efMarked && essentialMonthly > 0) tips.push({ tone: 'tip', key: 'ef', text: t_("Emergency fund ke liye ek alag account rakho (kam az kam {0} mahine ka zaroori kharcha: ~Rs {1}). Accounts mein us ko \"Emergency\" chuno.", efMonths, efTarget.toLocaleString('en-PK')) });
+  else if (efMarked && efHave < efTarget) tips.push({ tone: 'tip', key: 'ef2', text: t_("Emergency fund {0}% bhara hai ({1} mahine ka kharcha). Har mahine thora daalte raho.", ef.pct, ef.covered) });
+  if (debt.dene > 0) tips.push({ tone: 'tip', key: 'debt', text: t_("Aap ne logon / khaton ka Rs {0} dena hai. {1}", debt.dene.toLocaleString('en-PK'), plan?.debt ? `Har mahine Rs ${plan.debt.toLocaleString('en-PK')} chuka do.` : 'Pehle yeh chuka do.') });
   const top = Object.entries(m.byCat).sort((a, b) => b[1] - a[1])[0];
-  if (top && m.spent > 0 && top[1] / m.spent > 0.4 && !fixedIds.includes(top[0])) tips.push({ tone: 'tip', key: 'topcat', cat: top[0], text: `Is mahine ka ${R((top[1] / m.spent) * 100)}% kharcha sirf {cat} par. Yahan thora hath roko to sab se zyada bachat hogi.` });
+  if (top && m.spent > 0 && top[1] / m.spent > 0.4 && !fixedIds.includes(top[0])) tips.push({ tone: 'tip', key: 'topcat', cat: top[0], text: t_("Is mahine ka {0}% kharcha sirf {cat} par. Yahan thora hath roko to sab se zyada bachat hogi.", R((top[1] / m.spent) * 100)) });
 
   return { t, week, month, fixed, essentialMonthly, avgSpent, avgIncome, incomeBase: R(incomeBase), ef, savings, debt, plan, leftThisMonth, tips, saveGoal, hasData: avgSpent > 0 || m.spent > 0 || thisW.spent > 0 };
 }
@@ -180,11 +181,11 @@ export function buildCoach({ mine, spend = [], rates = {}, balances = {}, owedTo
 // "kal", "Juma ko", "12 Dec ko"
 export function dayName(d, t) {
   const n = daysBetween(t, d) - 1;
-  if (n <= 0) return 'aaj';
-  if (n === 1) return 'kal';
-  if (n < 7) return ['Peer', 'Mangal', 'Budh', 'Jumeraat', 'Juma', 'Hafta', 'Itwaar'][wd(d)] + ' ko';
+  if (n <= 0) return t_("aaj");
+  if (n === 1) return t_("kal");
+  if (n < 7) return t_("{0} ko", [t_("Peer"), t_("Mangal"), t_("Budh"), t_("Jumeraat"), t_("Juma"), t_("Hafta"), t_("Itwaar")][wd(d)]);
   const [, mo, dd] = d.split('-').map(Number);
-  return `${dd} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][mo - 1]} ko`;
+  return t_("{0} ko", `${dd} ${[t_("Jan"), t_("Feb"), t_("Mar"), t_("Apr"), t_("May"), t_("Jun"), t_("Jul"), t_("Aug"), t_("Sep"), t_("Oct"), t_("Nov"), t_("Dec")][mo - 1]}`);
 }
 
 // AI ko jane wala chhota sa khulasa (sirf numbers + category ke naam; koi note / bande ka naam nahi)

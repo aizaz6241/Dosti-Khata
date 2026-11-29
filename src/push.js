@@ -1,4 +1,5 @@
 // Push notifications: is phone ko server ke saath jodna
+import { t_ } from './i18n.js';
 import { useCallback, useEffect, useState } from 'react';
 import { api, LS } from './lib';
 
@@ -8,7 +9,7 @@ const b64ToBytes = (b64) => {
   return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
 };
 export const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-export const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+export const isStandalone = () => window.matchMedia?.(t_("(display-mode: standalone)")).matches || navigator.standalone === true;
 
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
@@ -45,29 +46,29 @@ export function usePush({ token, me }) {
 
   const enable = useCallback(async () => {
     if (!supported) {
-      if (isIOS() && !isStandalone()) return 'iPhone par notifications ke liye pehle app ko Home Screen par lagao, phir wahan se khol kar on karo.';
-      return 'Is browser mein notifications nahi chal saktin.';
+      if (isIOS() && !isStandalone()) return t_("iPhone par notifications ke liye pehle app ko Home Screen par lagao, phir wahan se khol kar on karo.");
+      return t_("Is browser mein notifications nahi chal saktin.");
     }
     setBusy(true);
     try {
       const perm = await Notification.requestPermission();
-      if (perm !== 'granted') return 'Notifications ki ijazat nahi mili. Phone ki settings se is app ke liye on karo.';
+      if (perm !== 'granted') return t_("Notifications ki ijazat nahi mili. Phone ki settings se is app ke liye on karo.");
       const { publicKey } = await api('/push/key');
       const reg = await withTimeout(navigator.serviceWorker.ready, 8000);
       let sub = await reg.pushManager.getSubscription();
       if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
       await api('/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } });
       setOn(true);
-      return 'Notifications on ho gayi';
+      return t_("Notifications on ho gayi");
     } catch (e) {
-      return e.status ? e.message : 'Notifications on nahi ho sakin. Net check karo aur dobara koshish karo.';
+      return e.status ? e.message : t_("Notifications on nahi ho sakin. Net check karo aur dobara koshish karo.");
     } finally { setBusy(false); }
   }, [supported]);
 
   const disable = useCallback(async () => {
     setBusy(true);
     try {
-      if (Notification.permission !== 'granted') { setOn(false); return 'Notifications band ho gayi'; }
+      if (Notification.permission !== 'granted') { setOn(false); return t_("Notifications band ho gayi"); }
       const reg = await withTimeout(navigator.serviceWorker.ready, 5000);
       const sub = await reg.pushManager.getSubscription();
       if (sub) {
@@ -75,7 +76,7 @@ export function usePush({ token, me }) {
         await sub.unsubscribe();
       }
       setOn(false);
-      return 'Notifications band ho gayi';
+      return t_("Notifications band ho gayi");
     } finally { setBusy(false); }
   }, []);
 

@@ -1,3 +1,4 @@
+import { t_ } from '../i18n.js';
 import AccountLink from '../mine/AccountLink';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -5,7 +6,7 @@ import Calculator from './Calculator';
 import { Trash2, ImagePlus, X, Sparkles, Calculator as CalcIcon, Minus, Plus as PlusIcon } from 'lucide-react';
 import { CATEGORIES, compressImage, shotUrl, useShotSrc, rs, num, today, nowTime } from '../lib';
 
-export function AmountInput({ value, onChange, autoFocus, label, calc = true, parts, cur = 'Rs' }) {
+export function AmountInput({ value, onChange, autoFocus, label, calc = true, parts, cur = t_("Rs") }) {
   const [showCalc, setShowCalc] = useState(false);
   const [calcInit, setCalcInit] = useState('');
   const sum = parts?.length > 1 ? Math.round(parts.reduce((a, b) => a + b, 0) * 100) / 100 : null;
@@ -27,19 +28,19 @@ export function AmountInput({ value, onChange, autoFocus, label, calc = true, pa
               value={value}
               autoFocus={autoFocus}
               onChange={(e) => onChange(e.target.value.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1'))}
-              aria-label={label || 'Raqam'}
+              aria-label={label || t_("Raqam")}
             />
           </span>
         </span>
       </label>
       {showParts && !showCalc && (
         <button type="button" className="parts-line" onClick={() => { setCalcInit(parts.join('+')); setShowCalc(true); }}>
-          {parts.map((p) => num(p)).join(' + ')} = <b>{num(sum)}</b> <span>Calculator mein dekho</span>
+          {parts.map((p) => num(p)).join(' + ')} = <b>{num(sum)}</b> <span>{t_("Calculator mein dekho")}</span>
         </button>
       )}
       {calc && (
         <button type="button" className={'calc-toggle' + (showCalc ? ' on' : '')} onClick={() => { if (!showCalc) setCalcInit(showParts ? parts.join('+') : ''); setShowCalc((v) => !v); }} aria-expanded={showCalc}>
-          <CalcIcon size={17} /> {showCalc ? 'Calculator band karo' : 'Calculator'}
+          <CalcIcon size={17} /> {showCalc ? t_("Calculator band karo") : t_("Calculator")}
         </button>
       )}
       <AnimatePresence initial={false}>
@@ -78,7 +79,7 @@ export function DeleteButton({ onDelete }) {
   const [sure, setSure] = useState(false);
   return (
     <button type="button" className={'btn danger' + (sure ? ' sure' : '')} onClick={() => (sure ? onDelete() : setSure(true))}>
-      <Trash2 size={17} /> {sure ? 'Pakka? Dobara dabao' : 'Delete'}
+      <Trash2 size={17} /> {sure ? t_("Pakka? Dobara dabao") : t_("Delete")}
     </button>
   );
 }
@@ -86,26 +87,26 @@ export function DeleteButton({ onDelete }) {
 export function DateRow({ date, setDate, time, setTime }) {
   return (
     <div className="field">
-      <span className="field-label">Tareekh aur time</span>
+      <span className="field-label">{t_("Tareekh aur time")}</span>
       <div className="when-row">
-        <input type="date" className="date-field" value={date} max={today()} onChange={(e) => setDate(e.target.value)} aria-label="Tareekh" />
-        <input type="time" className="date-field" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Time" />
+        <input type="date" className="date-field" value={date} max={today()} onChange={(e) => setDate(e.target.value)} aria-label={t_("Tareekh")} />
+        <input type="time" className="date-field" value={time} onChange={(e) => setTime(e.target.value)} aria-label={t_("Time")} />
       </div>
     </div>
   );
 }
 
 /* ---------------- AI ne bhara: banner ---------------- */
-const AI_LABEL = { payer: 'Kis ne diye', amount: 'Raqam', forWhom: 'Kis ka hissa', category: 'Qisam', date: 'Tareekh' };
+const AI_LABEL = { payer: t_("Kis ne diye"), amount: t_("Raqam"), forWhom: t_("Kis ka hissa"), category: 'Qisam', date: t_("Tareekh") };
 function AiBanner({ ai }) {
   if (!ai) return null;
   const check = [...new Set([...(ai.missing || []), ...(ai.assumed || [])])];
   return (
     <div className="ai-banner">
-      <p className="ai-head"><Sparkles size={15} /> AI ne bhara hai. Dekh kar khud Save karo.</p>
-      <p className="ai-said">Aap ne kaha: <q>{ai.transcript}</q></p>
+      <p className="ai-head"><Sparkles size={15} />{' '}{t_("AI ne bhara hai. Dekh kar khud Save karo.")}</p>
+      <p className="ai-said">{t_("Aap ne kaha:")}{' '}<q>{ai.transcript}</q></p>
       {ai.question && <p className="ai-q">{ai.question}</p>}
-      {check.length > 0 && <p className="ai-check-list">Peele khane zaroor dekho: {check.map((c) => AI_LABEL[c]).filter(Boolean).join(', ')}</p>}
+      {check.length > 0 && <p className="ai-check-list">{t_("Peele khane zaroor dekho:")}{' '}{check.map((c) => AI_LABEL[c]).filter(Boolean).join(', ')}</p>}
     </div>
   );
 }
@@ -134,15 +135,15 @@ export function ExpenseForm({ me, otherId, names, colors, initial, prefill, ai, 
   const debtor = paidBy === me ? otherId : me;
   const amt = Number(amount) || 0;
   const owed = split === 'half' ? amt / 2 : split === 'full' ? amt : split === 'self' ? 0 : Math.min(Number(custom) || 0, amt);
-  const debtorName = debtor === me ? 'mera' : `${other} ka`;
-  const payerName = paidBy === me ? 'mera' : `${other} ka`;
+  const debtorName = debtor === me ? t_("mera") : t_("{0} ka", other);
+  const payerName = paidBy === me ? t_("mera") : t_("{0} ka", other);
 
-  let preview = !paidBy ? 'Pehle chuno kis ne paise diye.' : 'Raqam likho, hisaab yahan dikhega.';
+  let preview = !paidBy ? t_("Pehle chuno kis ne paise diye.") : t_("Raqam likho, hisaab yahan dikhega.");
   if (!paidBy) { /* upar wala hi */ } else if (amt > 0 && split === 'self') {
-    preview = `Ye poora ${payerName} apna kharcha hai, hisaab mein kuch nahi badlega.`;
+    preview = t_("Ye poora {0} apna kharcha hai, hisaab mein kuch nahi badlega.", payerName);
   } else if (amt > 0 && owed > 0) {
-    preview = debtor === me ? `Aap ne ${other} ko ${rs(owed)} dene hain` : `${other} ne aap ko ${rs(owed)} dene hain`;
-  } else if (amt > 0) preview = 'Hissa likho.';
+    preview = debtor === me ? t_("Aap ne {0} ko {1} dene hain", other, rs(owed)) : t_("{0} ne aap ko {1} dene hain", other, rs(owed));
+  } else if (amt > 0) preview = t_("Hissa likho.");
 
   const submit = (ev) => {
     ev.preventDefault();
@@ -154,15 +155,15 @@ export function ExpenseForm({ me, otherId, names, colors, initial, prefill, ai, 
     <form className="form" onSubmit={submit}>
       <AiBanner ai={ai} />
       <div className={'field payer-pick' + (paidBy ? '' : ' need') + flag(ai, 'payer')}>
-        <span className="field-label">Kis ne paise diye? {!paidBy && <em>Pehle yeh chuno</em>}</span>
+        <span className="field-label">{t_("Kis ne paise diye?")}{' '}{!paidBy && <em>{t_("Pehle yeh chuno")}</em>}</span>
         <Segmented name="paidBy" value={paidBy} onChange={(v) => { setPaidBy(v); if (split === 'self') setSplit('half'); }}
-          options={[{ value: me, label: 'Main ne', color: colors[me] }, { value: otherId, label: `${other} ne`, color: colors[otherId] }]} />
+          options={[{ value: me, label: t_("Main ne"), color: colors[me] }, { value: otherId, label: t_("{0} ne", other), color: colors[otherId] }]} />
       </div>
 
-      <div className={flag(ai, 'amount').trim()}><AmountInput label="Kul kitne diye?" value={amount} onChange={setAmount} autoFocus={!initial && !prefill} parts={prefill?.parts} /></div>
-      <input className="text-field" placeholder="Kis cheez par? (sabzi, chai, program, kuch bhi)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} />
+      <div className={flag(ai, 'amount').trim()}><AmountInput label={t_("Kul kitne diye?")} value={amount} onChange={setAmount} autoFocus={!initial && !prefill} parts={prefill?.parts} /></div>
+      <input className="text-field" placeholder={t_("Kis cheez par? (sabzi, chai, program, kuch bhi)")} value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} />
 
-      <div className={'chips' + flag(ai, 'category')} role="radiogroup" aria-label="Qisam">
+      <div className={'chips' + flag(ai, 'category')} role="radiogroup" aria-label={t_("Qisam")}>
         {CATEGORIES.map((c) => {
           const Icon = c.icon;
           return (
@@ -174,14 +175,14 @@ export function ExpenseForm({ me, otherId, names, colors, initial, prefill, ai, 
       </div>
 
       <div className={'field' + flag(ai, 'forWhom')}>
-        <span className="field-label">Ye kharcha kis ka tha?</span>
+        <span className="field-label">{t_("Ye kharcha kis ka tha?")}</span>
         <div className="split-grid">
           {[
-            { v: 'half', t: 'Dono ka, aadha-aadha', s: amt ? `${rs(amt / 2)} har ek` : 'Barabar baant' },
-            { v: 'full', t: `Sirf ${debtorName}`, s: amt ? `Poore ${rs(amt)}` : 'Poori raqam' },
+            { v: 'half', t: t_("Dono ka, aadha-aadha"), s: amt ? t_("{0} har ek", rs(amt / 2)) : t_("Barabar baant") },
+            { v: 'full', t: t_("Sirf {0}", debtorName), s: amt ? t_("Poore {0}", rs(amt)) : t_("Poori raqam") },
             // "Sirf dene wale ka" dost ke khate mein nahi chahiye (woh apna kharcha hai, Mera Hisaab mein likho). Purani entry ho to dikhao.
-            initial?.split === 'self' && { v: 'self', t: `Sirf ${payerName}`, s: 'Hisaab par asar nahi' },
-            { v: 'custom', t: 'Apni marzi', s: `${debtor === me ? 'Mera' : other + ' ka'} hissa likho` },
+            initial?.split === 'self' && { v: 'self', t: t_("Sirf {0}", payerName), s: t_("Hisaab par asar nahi") },
+            { v: 'custom', t: t_("Apni marzi"), s: (debtor === me ? t_("Mera hissa likho") : t_("{0} ka hissa likho", other)) },
           ].filter(Boolean).map((o) => (
             <button type="button" key={o.v} className={'split-opt' + (split === o.v ? ' on' : '')} onClick={() => setSplit(o.v)} aria-pressed={split === o.v}>
               <strong>{o.t}</strong>
@@ -192,18 +193,18 @@ export function ExpenseForm({ me, otherId, names, colors, initial, prefill, ai, 
         {split === 'custom' && (
           <div className="custom-box">
             <label className="custom-one">
-              <span>{debtor === me ? 'Mera' : `${other} ka`} hissa</span>
+              <span>{debtor === me ? t_("Mera hissa") : t_("{0} ka hissa", other)}</span>
               <input inputMode="decimal" value={custom} placeholder="0" autoFocus={!prefill} onChange={(e) => { setPeople(0); setCustom(e.target.value.replace(/[^\d.]/g, '')); }} />
             </label>
             <div className="people-split">
-              <span>Ya kitne bandon mein barabar?</span>
+              <span>{t_("Ya kitne bandon mein barabar?")}</span>
               <div className="stepper">
-                <button type="button" onClick={() => splitAmong(Math.max(2, (people || 2) - 1))} aria-label="Kam"><Minus size={16} /></button>
+                <button type="button" onClick={() => splitAmong(Math.max(2, (people || 2) - 1))} aria-label={t_("Kam")}><Minus size={16} /></button>
                 <b>{people || '?'}</b>
-                <button type="button" onClick={() => splitAmong(Math.min(30, (people || 1) + 1))} aria-label="Zyada"><PlusIcon size={16} /></button>
+                <button type="button" onClick={() => splitAmong(Math.min(30, (people || 1) + 1))} aria-label={t_("Zyada")}><PlusIcon size={16} /></button>
               </div>
             </div>
-            {people > 0 && amt > 0 && <p className="people-note">{rs(amt)} ÷ {people} bande = {rs(amt / people)} har ek ka</p>}
+            {people > 0 && amt > 0 && <p className="people-note">{rs(amt)} ÷ {people}{' '}{t_("bande =")}{' '}{rs(amt / people)}{' '}{t_("har ek ka")}</p>}
           </div>
         )}
       </div>
@@ -214,13 +215,13 @@ export function ExpenseForm({ me, otherId, names, colors, initial, prefill, ai, 
 
       <div className={'preview' + (amt > 0 && (owed > 0 || split === 'self') ? ' live' : '')}>
         <p>{preview}</p>
-        {amt > 0 && owed > 0 && owed < amt && <small>Khata mein sirf {rs(owed)} likha jayega, poora bill nahi.</small>}
-        {amt > 0 && split === 'self' && <small>Ye sirf aap ko dikhega, {other} ko nahi.</small>}
+        {amt > 0 && owed > 0 && owed < amt && <small>{t_("Khata mein sirf")}{' '}{rs(owed)}{' '}{t_("likha jayega, poora bill nahi.")}</small>}
+        {amt > 0 && split === 'self' && <small>{t_("Ye sirf aap ko dikhega,")}{' '}{other}{' '}{t_("ko nahi.")}</small>}
       </div>
 
       <div className="form-actions">
         {initial && <DeleteButton onDelete={onDelete} />}
-        <button className="btn primary" disabled={busy || !paidBy || amt <= 0 || (owed <= 0 && split !== 'self')}>{saveLabel || (initial ? 'Tabdeeli save karo' : 'Kharcha save karo')}</button>
+        <button className="btn primary" disabled={busy || !paidBy || amt <= 0 || (owed <= 0 && split !== 'self')}>{saveLabel || (initial ? t_("Tabdeeli save karo") : t_("Kharcha save karo"))}</button>
       </div>
     </form>
   );
@@ -248,16 +249,16 @@ export function PaymentForm({ me, otherId, names, colors, balance, initial, pref
   let after = '';
   if (!initial && amt > 0) {
     const net = owedNow - creditNow - amt;
-    const fromName = from === me ? 'Aap' : other;
+    const fromName = from === me ? t_("Aap") : other;
     const toName = to === me ? 'aap' : other;
-    const toCap = to === me ? 'Aap' : other;
+    const toCap = to === me ? t_("Aap") : other;
     const fromLow = from === me ? 'aap' : other;
     if (loan) {
       const n = creditNow + amt - owedNow; // ab "to" ne kitna dena hai
-      after = n > 0.5 ? `Is ke baad ${toCap} ne ${fromLow === 'aap' ? 'aap' : other} ko ${rs(n)} dene honge.` : 'Is ke baad hisaab barabar ho jayega.';
-    } else if (Math.abs(net) < 0.5) after = 'Is ke baad hisaab bilkul barabar ho jayega.';
-    else if (net > 0) after = `Is ke baad bhi ${fromName} ne ${rs(net)} aur dene honge.`;
-    else after = `Is ke baad ${rs(-net)} ${toName} ke paas advance rahenge.`;
+      after = n > 0.5 ? t_("Is ke baad {0} ne {1} ko {2} dene honge.", toCap, fromLow === 'aap' ? 'aap' : other, rs(n)) : t_("Is ke baad hisaab barabar ho jayega.");
+    } else if (Math.abs(net) < 0.5) after = t_("Is ke baad hisaab bilkul barabar ho jayega.");
+    else if (net > 0) after = t_("Is ke baad bhi {0} ne {1} aur dene honge.", fromName, rs(net));
+    else after = t_("Is ke baad {0} {1} ke paas advance rahenge.", rs(-net), toName);
   }
 
   const pick = async (ev) => {
@@ -285,39 +286,39 @@ export function PaymentForm({ me, otherId, names, colors, balance, initial, pref
     <form className="form" onSubmit={submit}>
       <AiBanner ai={ai} />
       <div className={'field' + flag(ai, 'payer')}>
-        <span className="field-label">{loan ? 'Kis ne qarz diya?' : 'Kis ne paise bheje?'}</span>
+        <span className="field-label">{loan ? t_("Kis ne qarz diya?") : t_("Kis ne paise bheje?")}</span>
         <Segmented name="from" value={from} onChange={setFrom}
-          options={[{ value: me, label: 'Main ne', color: colors[me] }, { value: otherId, label: `${other} ne`, color: colors[otherId] }]} />
-        <p className="flow-line">{!from ? 'Chuno kis ne diye' : loan
-          ? (from === me ? `Aap ne ${other} ko qarz diya, ab ${other} ne wapas dena hai` : `${other} ne aap ko qarz diya, ab aap ne wapas dena hai`)
-          : (from === me ? `Aap ne ${other} ko bheje` : `${other} ne aap ko bheje`)}</p>
+          options={[{ value: me, label: t_("Main ne"), color: colors[me] }, { value: otherId, label: t_("{0} ne", other), color: colors[otherId] }]} />
+        <p className="flow-line">{!from ? t_("Chuno kis ne diye") : loan
+          ? (from === me ? t_("Aap ne {0} ko qarz diya, ab {1} ne wapas dena hai", other, other) : t_("{0} ne aap ko qarz diya, ab aap ne wapas dena hai", other))
+          : (from === me ? t_("Aap ne {0} ko bheje", other) : t_("{0} ne aap ko bheje", other))}</p>
       </div>
 
       <div className={flag(ai, 'amount').trim()}><AmountInput value={amount} onChange={setAmount} autoFocus={!initial && !prefill} parts={prefill?.parts} /></div>
 
       {!initial && !prefill && !loan && owedNow > 0 && (
         <button type="button" className="quick-clear" onClick={() => setAmount(String(Math.round(owedNow)))}>
-          Poora hisaab clear: <b>{rs(owedNow)}</b>
+          {t_("Poora hisaab clear:")}{' '}<b>{rs(owedNow)}</b>
         </button>
       )}
 
-      <input className="text-field" placeholder={loan ? 'Kis liye? (jaise fees, ghar bhejne ke liye)' : 'Note (jaise JazzCash, Easypaisa, cash)'} value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} />
+      <input className="text-field" placeholder={loan ? t_("Kis liye? (jaise fees, ghar bhejne ke liye)") : t_("Note (jaise JazzCash, Easypaisa, cash)")} value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} />
 
       <div className="field">
-        <span className="field-label">Screenshot (agar chaho)</span>
+        <span className="field-label">{t_("Screenshot (agar chaho)")}</span>
         <input ref={fileInput} type="file" accept="image/*" hidden onChange={pick} />
         {preview ? (
           <div className="shot-pick">
-            <img src={preview} alt="Payment ka screenshot" />
+            <img src={preview} alt={t_("Payment ka screenshot")} />
             <div>
-              <button type="button" className="btn ghost small-g" onClick={() => fileInput.current.click()}>Badlo</button>
-              <button type="button" className="btn danger small-g" onClick={() => { setShot(null); setKeepOld(false); }}><X size={15} /> Hatao</button>
+              <button type="button" className="btn ghost small-g" onClick={() => fileInput.current.click()}>{t_("Badlo")}</button>
+              <button type="button" className="btn danger small-g" onClick={() => { setShot(null); setKeepOld(false); }}><X size={15} />{' '}{t_("Hatao")}</button>
             </div>
           </div>
         ) : (
           <button type="button" className="shot-add" onClick={() => fileInput.current.click()}>
             <ImagePlus size={20} />
-            <span><strong>Screenshot lagao</strong><small>Dono ke record mein saboot rahega</small></span>
+            <span><strong>{t_("Screenshot lagao")}</strong><small>{t_("Dono ke record mein saboot rahega")}</small></span>
           </button>
         )}
         {shotErr && <p className="err">{shotErr}</p>}
@@ -328,11 +329,11 @@ export function PaymentForm({ me, otherId, names, colors, balance, initial, pref
       <DateRow date={date} setDate={setDate} time={time} setTime={setTime} />
 
       {after && <p className="preview live">{after}</p>}
-      {!loan && <p className="hint">Purane kharche, sab se purana pehle, khud tick ho jayenge.</p>}
+      {!loan && <p className="hint">{t_("Purane kharche, sab se purana pehle, khud tick ho jayenge.")}</p>}
 
       <div className="form-actions">
         {initial && <DeleteButton onDelete={onDelete} />}
-        <button className="btn primary" disabled={busy || amt <= 0 || !from}>{busy ? 'Save ho raha hai...' : saveLabel || (initial ? 'Tabdeeli save karo' : loan ? 'Qarz save karo' : 'Payment save karo')}</button>
+        <button className="btn primary" disabled={busy || amt <= 0 || !from}>{busy ? t_("Save ho raha hai...") : saveLabel || (initial ? t_("Tabdeeli save karo") : loan ? t_("Qarz save karo") : t_("Payment save karo"))}</button>
       </div>
     </form>
   );
@@ -348,19 +349,19 @@ export function PinForm({ onSave, busy }) {
   const submit = async (ev) => {
     ev.preventDefault();
     setErr('');
-    if (newPin.length < 6) return setErr('Naya PIN 6 se 8 hindson ka ho.');
-    if (/^(\d)\1+$/.test(newPin) || '0123456789'.includes(newPin) || '9876543210'.includes(newPin)) return setErr('Itna aasaan PIN nahi (1111, 1234). Koi aur rakho.');
-    if (newPin !== again) return setErr('Naya PIN dono dafa ek jaisa likho.');
+    if (newPin.length < 6) return setErr(t_("Naya PIN 6 se 8 hindson ka ho."));
+    if (/^(\d)\1+$/.test(newPin) || '0123456789'.includes(newPin) || '9876543210'.includes(newPin)) return setErr(t_("Itna aasaan PIN nahi (1111, 1234). Koi aur rakho."));
+    if (newPin !== again) return setErr(t_("Naya PIN dono dafa ek jaisa likho."));
     try { await onSave(oldPin, newPin); } catch (e) { setErr(e.message); }
   };
   return (
     <form className="form" onSubmit={submit}>
-      <label className="pin-field"><span>Purana PIN</span><input type="password" inputMode="numeric" autoComplete="current-password" value={oldPin} onChange={(e) => setOld(digits(e.target.value))} /></label>
-      <label className="pin-field"><span>Naya PIN</span><input type="password" inputMode="numeric" autoComplete="new-password" value={newPin} onChange={(e) => setNew(digits(e.target.value))} /></label>
-      <label className="pin-field"><span>Naya PIN dobara</span><input type="password" inputMode="numeric" autoComplete="new-password" value={again} onChange={(e) => setAgain(digits(e.target.value))} /></label>
+      <label className="pin-field"><span>{t_("Purana PIN")}</span><input type="password" inputMode="numeric" autoComplete="current-password" value={oldPin} onChange={(e) => setOld(digits(e.target.value))} /></label>
+      <label className="pin-field"><span>{t_("Naya PIN")}</span><input type="password" inputMode="numeric" autoComplete="new-password" value={newPin} onChange={(e) => setNew(digits(e.target.value))} /></label>
+      <label className="pin-field"><span>{t_("Naya PIN dobara")}</span><input type="password" inputMode="numeric" autoComplete="new-password" value={again} onChange={(e) => setAgain(digits(e.target.value))} /></label>
       {err && <p className="err">{err}</p>}
-      <p className="hint">PIN badalne ke baad doosre phones par aap ka account khud log out ho jayega.</p>
-      <button className="btn primary" disabled={busy || !oldPin || !newPin}>PIN badlo</button>
+      <p className="hint">{t_("PIN badalne ke baad doosre phones par aap ka account khud log out ho jayega.")}</p>
+      <button className="btn primary" disabled={busy || !oldPin || !newPin}>{t_("PIN badlo")}</button>
     </form>
   );
 }

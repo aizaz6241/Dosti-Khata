@@ -12,8 +12,8 @@
   --ok: #1E8F5F;
   --due: #C9443B;
   --part: #A86C12;
-  --display: 'Bricolage Grotesque Variable', system-ui, sans-serif;
-  --body: 'Figtree Variable', system-ui, sans-serif;
+  --display: 'Bricolage Grotesque Variable', 'Noto Naskh Arabic', system-ui, sans-serif;
+  --body: 'Figtree Variable', 'Noto Naskh Arabic', system-ui, sans-serif;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
   color-scheme: light;
@@ -1421,3 +1421,11 @@ body[data-mode="dosti"] .acc-opt.add { border-color: #A9CDBE; }
 .payer-pick.need .seg { box-shadow: 0 0 0 2px var(--due); animation: needp 1.6s ease-in-out infinite; }
 .payer-pick .field-label em { font-style: normal; color: var(--due); font-weight: 700; margin-left: 6px; }
 @keyframes needp { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--due) 35%, transparent); } }
+
+/* Urdu: sirf likhai Urdu, layout wohi (left se right). Har jumla apni simt khud samjhe, alignment na badle. */
+html[data-lang="ur"] body { text-align: left; }
+html[data-lang="ur"] body * { unicode-bidi: plaintext; letter-spacing: normal !important; }
+html[data-lang="ur"] body svg, html[data-lang="ur"] body svg * { unicode-bidi: normal; }
+html[data-lang="ur"] input, html[data-lang="ur"] textarea { text-align: inherit; }
+html[data-lang="ur"] .hero-amt, html[data-lang="ur"] [class*="amt"] { unicode-bidi: isolate; direction: ltr; }
+html[data-lang="ur"] small, html[data-lang="ur"] .muted { line-height: 1.55; }

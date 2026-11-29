@@ -1,4 +1,5 @@
 // Business payout: aap ka finance software payout record kare to seedha Binance (ya chuna hua) account mein aamdani
+import { t_ } from '../i18n.js';
 import { useEffect, useState } from 'react';
 import { Copy, KeyRound, Link2, Trash2, Check } from 'lucide-react';
 import { api } from '../lib';
@@ -12,62 +13,62 @@ export default function PayoutSheet({ accounts, say }) {
   useEffect(() => { api('/me/hook').then(setSt).catch(() => setSt({ active: false, offline: true })); }, []);
   const url = `${location.origin}/api/hook/payout`;
   const accName = (id) => accounts.find((a) => idOf(a) === id);
-  const copy = async (t) => { try { await navigator.clipboard.writeText(t); say('Copy ho gaya'); } catch { say('Copy nahi hua, haath se select karo'); } };
+  const copy = async (t) => { try { await navigator.clipboard.writeText(t); say(t_("Copy ho gaya")); } catch { say(t_("Copy nahi hua, haath se select karo")); } };
   const make = async () => {
     setBusy(true);
     try { const r = await api('/me/hook', { method: 'POST', body: { accountId: acc } }); setKey(r.key); setSt({ active: true, accountId: r.accountId, hint: r.hint, count: 0 }); }
     catch (e) { say(e.message); }
     setBusy(false);
   };
-  const off = async () => { setBusy(true); try { await api('/me/hook', { method: 'DELETE' }); setSt({ active: false }); setKey(''); say('Connection band, purani key ab kaam nahi karegi'); } catch (e) { say(e.message); } setBusy(false); };
+  const off = async () => { setBusy(true); try { await api('/me/hook', { method: 'DELETE' }); setSt({ active: false }); setKey(''); say(t_("Connection band, purani key ab kaam nahi karegi")); } catch (e) { say(e.message); } setBusy(false); };
   const a = st?.accountId ? accName(st.accountId) : null;
-  const sample = JSON.stringify({ id: 'bz_payout_123456', amount: 125.5, currency: a?.currency || 'USDT', date: '2026-12-01T14:20:00+05:00', forMonth: '2026-11', note: 'Bazario payout — November 2026', source: 'bazario' }, null, 2);
-  const revSample = JSON.stringify({ id: 'bz_payout_123456', reason: 'Wrong amount', date: '2026-12-02T10:00:00+05:00' }, null, 2);
-  if (!st) return <p className="hint center">Load ho raha hai...</p>;
-  if (st.offline) return <p className="hint center">Is ke liye internet chahiye.</p>;
+  const sample = JSON.stringify({ id: 'bz_payout_123456', amount: 125.5, currency: a?.currency || 'USDT', date: '2026-12-01T14:20:00+05:00', forMonth: '2026-11', note: t_("Bazario payout — November 2026"), source: 'bazario' }, null, 2);
+  const revSample = JSON.stringify({ id: 'bz_payout_123456', reason: t_("Wrong amount"), date: '2026-12-02T10:00:00+05:00' }, null, 2);
+  if (!st) return <p className="hint center">{t_("Load ho raha hai...")}</p>;
+  if (st.offline) return <p className="hint center">{t_("Is ke liye internet chahiye.")}</p>;
   return (
     <div className="form payout">
-      <p className="hint">Aap ka business software jab payout record kare, woh is app ko ek chhota sa message bheje. App khud "Aamdani" likh degi (Karobar), aur aap ko notification aayegi. Ek hi payout do dafa aaye to bhi ek hi baar likha jayega.</p>
+      <p className="hint">{t_("Aap ka business software jab payout record kare, woh is app ko ek chhota sa message bheje. App khud \"Aamdani\" likh degi (Karobar), aur aap ko notification aayegi. Ek hi payout do dafa aaye to bhi ek hi baar likha jayega.")}</p>
       {!st.active || key ? null : (
-        <div className="bk-top ok"><Link2 size={20} /><span><b>Connected: {a ? a.name : 'account mit gaya'}</b><small>Key ...{st.hint}. {st.count ? `${st.count} payout aa chuke` : 'Abhi tak koi payout nahi aaya'}{st.last ? `, aakhri ${new Date(st.last).toLocaleDateString('en-GB')}` : ''}</small></span></div>
+        <div className="bk-top ok"><Link2 size={20} /><span><b>{t_("Connected:")}{' '}{a ? a.name : t_("account mit gaya")}</b><small>{t_("Key ...")}{st.hint}. {st.count ? t_("{0} payout aa chuke", st.count) : t_("Abhi tak koi payout nahi aaya")}{st.last ? `, aakhri ${new Date(st.last).toLocaleDateString('en-GB')}` : ''}</small></span></div>
       )}
       {(!st.active || key) && !key && (
         <div className="field">
-          <span className="field-label">Payout kis account mein aaye?</span>
+          <span className="field-label">{t_("Payout kis account mein aaye?")}</span>
           <div className="chips">{accounts.filter((x) => !x.archived).map((x) => <button type="button" key={idOf(x)} className={'chip' + (acc === idOf(x) ? ' on' : '')} onClick={() => setAcc(idOf(x))}>{x.name} ({x.currency})</button>)}</div>
-          <button type="button" className="btn primary wide" disabled={!acc || busy} onClick={make}><KeyRound size={17} /> Secret key banao</button>
+          <button type="button" className="btn primary wide" disabled={!acc || busy} onClick={make}><KeyRound size={17} />{' '}{t_("Secret key banao")}</button>
         </div>
       )}
       {key && (
         <div className="key-box">
-          <p className="b-msg warn">Ye key sirf abhi dikh rahi hai. Copy kar ke apne software mein (secret jagah) rakh lo.</p>
+          <p className="b-msg warn">{t_("Ye key sirf abhi dikh rahi hai. Copy kar ke apne software mein (secret jagah) rakh lo.")}</p>
           <code className="code" onClick={() => copy(key)}>{key}</code>
-          <button type="button" className="btn ghost wide" onClick={() => copy(key)}><Copy size={16} /> Key copy karo</button>
+          <button type="button" className="btn ghost wide" onClick={() => copy(key)}><Copy size={16} />{' '}{t_("Key copy karo")}</button>
         </div>
       )}
       {st.active && (
         <div className="dev">
           <details className="dev-more" open={!!key}>
-          <summary>Developer ke liye tareeqa (API)</summary>
+          <summary>{t_("Developer ke liye tareeqa (API)")}</summary>
           <div>
-          <p className="hint">Payout record hote hi ye request bhejo (HTTPS POST):</p>
-          <code className="code" onClick={() => copy(url)}>POST {url}</code>
-          <code className="code">Authorization: Bearer {key || 'dk_...(aap ki key)'}{'\n'}Content-Type: application/json</code>
+          <p className="hint">{t_("Payout record hote hi ye request bhejo (HTTPS POST):")}</p>
+          <code className="code" onClick={() => copy(url)}>{t_("POST")}{' '}{url}</code>
+          <code className="code">{t_("Authorization: Bearer")}{' '}{key || t_("dk_...(aap ki key)")}{'\n'}{t_("Content-Type: application/json")}</code>
           <code className="code pre">{sample}</code>
-          <p className="hint"><b>id</b> har payout ka apna, <b>amount</b> (2 decimal tak), <b>currency</b> {a?.currency || 'USDT'}, <b>forMonth</b> (YYYY-MM), <b>date</b>, <b>note</b>, <b>source</b>. Jawab: 201 created, 200 duplicate, 409 conflict (same id, alag amount).</p>
-          <p className="hint">Ghalat payout wapas: <b>POST {url}/reverse</b></p>
+          <p className="hint"><b>id</b>{' '}{t_("har payout ka apna,")}{' '}<b>amount</b>{' '}{t_("(2 decimal tak),")}{' '}<b>currency</b> {a?.currency || 'USDT'}, <b>forMonth</b> (YYYY-MM), <b>date</b>, <b>note</b>, <b>source</b>{t_(". Jawab: 201 created, 200 duplicate, 409 conflict (same id, alag amount).")}</p>
+          <p className="hint">{t_("Ghalat payout wapas:")}{' '}<b>{t_("POST")}{' '}{url}/reverse</b></p>
           <code className="code pre">{revSample}</code>
-          <p className="hint">Server jagao: <b>GET {location.origin}/api/hook/health</b>. Haal dekho: <b>GET {url}/&lt;id&gt;</b> (key ke saath). Check ke liye body mein <b>"test": true</b> (save nahi hota).</p>
-          <button type="button" className="btn ghost wide" onClick={() => copy(`curl -X POST ${url} -H "Authorization: Bearer ${key || 'KEY'}" -H "Content-Type: application/json" -d '${JSON.stringify(JSON.parse(sample))}'`)}><Copy size={16} /> Poori misaal (curl) copy karo</button>
+          <p className="hint">{t_("Server jagao:")}{' '}<b>{t_("GET")}{' '}{location.origin}/api/hook/health</b>{t_(". Haal dekho:")}{' '}<b>{t_("GET")}{' '}{url}/&lt;id&gt;</b>{' '}{t_("(key ke saath). Check ke liye body mein")}{' '}<b>{t_("\"test\": true")}</b>{' '}{t_("(save nahi hota).")}</p>
+          <button type="button" className="btn ghost wide" onClick={() => copy(`curl -X POST ${url} -H "Authorization: Bearer ${key || 'KEY'}" -H "Content-Type: application/json" -d '${JSON.stringify(JSON.parse(sample))}'`)}><Copy size={16} />{' '}{t_("Poori misaal (curl) copy karo")}</button>
           </div>
           </details>
           <div className="form-actions">
-            <button type="button" className="btn danger" disabled={busy} onClick={off}><Trash2 size={16} /> Connection band karo</button>
-            {!key && <button type="button" className="btn ghost" disabled={busy} onClick={() => setSt({ ...st, active: false })}><KeyRound size={16} /> Key badlo (purani foran band)</button>}
+            <button type="button" className="btn danger" disabled={busy} onClick={off}><Trash2 size={16} />{' '}{t_("Connection band karo")}</button>
+            {!key && <button type="button" className="btn ghost" disabled={busy} onClick={() => setSt({ ...st, active: false })}><KeyRound size={16} />{' '}{t_("Key badlo (purani foran band)")}</button>}
           </div>
         </div>
       )}
-      {key && <button type="button" className="btn primary wide" onClick={() => setKey('')}><Check size={17} /> Key save kar li</button>}
+      {key && <button type="button" className="btn primary wide" onClick={() => setKey('')}><Check size={17} />{' '}{t_("Key save kar li")}</button>}
     </div>
   );
 }

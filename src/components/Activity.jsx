@@ -1,3 +1,4 @@
+import { t_ } from '../i18n.js';
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { FilePlus2, Pencil, Trash2, BadgeCheck } from 'lucide-react';
@@ -28,16 +29,16 @@ const whenTxt = (v) => {
 export const relevant = (a, me, ids) => a.by === me || shareOf(a.before, ids) > 0 || shareOf(a.after, ids) > 0;
 
 export function changeLines(a, me, names) {
-  const who = (id) => (id === me ? 'Aap' : names[id]);
+  const who = (id) => (id === me ? t_("Aap") : names[id]);
   const out = [];
   for (const c of a.changes || []) {
-    if (c.f === 'share') out.push({ k: 'Raqam', from: rs(c.from), to: rs(c.to), main: true });
-    else if (c.f === 'amount') { if (a.by === me) out.push({ k: 'Kul bill', from: rs(c.from), to: rs(c.to) }); }
-    else if (c.f === 'paidBy' || c.f === 'from') out.push({ k: 'Kis ne diye', from: who(c.from), to: who(c.to) });
-    else if (c.f === 'note') out.push({ k: 'Naam', from: c.from || '(khali)', to: c.to || '(khali)' });
-    else if (c.f === 'category') out.push({ k: 'Qisam', from: catOf(c.from).label, to: catOf(c.to).label });
-    else if (c.f === 'when') out.push({ k: 'Waqt', from: whenTxt(c.from), to: whenTxt(c.to) });
-    else if (c.f === 'shot') out.push({ k: 'Screenshot', text: c.to ? 'Screenshot lagaya' : 'Screenshot hataya' });
+    if (c.f === 'share') out.push({ k: t_("Raqam"), from: rs(c.from), to: rs(c.to), main: true });
+    else if (c.f === 'amount') { if (a.by === me) out.push({ k: t_("Kul bill"), from: rs(c.from), to: rs(c.to) }); }
+    else if (c.f === 'paidBy' || c.f === 'from') out.push({ k: t_("Kis ne diye"), from: who(c.from), to: who(c.to) });
+    else if (c.f === 'note') out.push({ k: t_("Naam"), from: c.from || '(khali)', to: c.to || '(khali)' });
+    else if (c.f === 'category') out.push({ k: t_("Qisam"), from: catOf(c.from).label, to: catOf(c.to).label });
+    else if (c.f === 'when') out.push({ k: t_("Waqt"), from: whenTxt(c.from), to: whenTxt(c.to) });
+    else if (c.f === 'shot') out.push({ k: t_("Screenshot"), text: c.to ? t_("Screenshot lagaya") : t_("Screenshot hataya") });
   }
   return out;
 }
@@ -69,22 +70,22 @@ export default function ActivityView({ activity, me, ids, names, colors, byKey, 
   const label = (a) => {
     const s = a.after || a.before;
     const title = cap(s?.note) || catOf(s?.type === 'expense' ? s?.category : s?.type).label;
-    const verb = { create: 'nayi entry likhi', update: 'entry badli', delete: 'entry delete ki', confirm: 'tasdeeq ki: paise mil gaye ✓' }[a.action];
-    return { who: a.by === me ? 'Aap' : names[a.by], verb, title, amount: shareOf(s, ids) };
+    const verb = { create: t_("nayi entry likhi"), update: t_("entry badli"), delete: t_("entry delete ki"), confirm: t_("tasdeeq ki: paise mil gaye ✓") }[a.action];
+    return { who: a.by === me ? t_("Aap") : names[a.by], verb, title, amount: shareOf(s, ids) };
   };
 
   return (
     <div className="screen">
       <header className="page-head">
-        <h1>Activity</h1>
-        <p>Kis ne kab kya likha, badla ya delete kiya</p>
+        <h1>{t_("Activity")}</h1>
+        <p>{t_("Kis ne kab kya likha, badla ya delete kiya")}</p>
       </header>
       <div className="scroller">
-        {[{ id: 'all', t: 'Sab' }, { id: 'edits', t: 'Sirf tabdeeli aur delete' }, { id: 'other', t: `Sirf ${names[otherId]}` }].map((f) => (
+        {[{ id: 'all', t: t_("Sab") }, { id: 'edits', t: t_("Sirf tabdeeli aur delete") }, { id: 'other', t: t_("Sirf {0}", names[otherId]) }].map((f) => (
           <button key={f.id} className={'chip ghost' + (only === f.id ? ' on' : '')} onClick={() => setOnly(f.id)}>{f.t}</button>
         ))}
       </div>
-      {groups.length === 0 ? <div className="empty"><p>Abhi koi activity nahi.</p></div> : groups.map((g) => (
+      {groups.length === 0 ? <div className="empty"><p>{t_("Abhi koi activity nahi.")}</p></div> : groups.map((g) => (
         <section key={g.day} className="day-group">
           <h3>{dayLabel(g.day)}</h3>
           <div className="entries">
@@ -97,7 +98,7 @@ export default function ActivityView({ activity, me, ids, names, colors, byKey, 
                   initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.02 }}>
                   <span className="act-icon" style={{ '--c': colors[a.by] }}><Icon size={17} /></span>
                   <span className="act-main">
-                    <span className="act-title"><b>{L.who}</b> ne {L.verb}</span>
+                    <span className="act-title"><b>{L.who}</b>{' '}{t_("ne")}{' '}{L.verb}</span>
                     <span className="act-sub">{L.title}{a.action !== 'update' ? `, ${rs(L.amount)}` : ''}</span>
                     <ChangeList lines={lines} />
                   </span>

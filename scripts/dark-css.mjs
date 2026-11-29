@@ -61,5 +61,12 @@ const vars = `/* Dark theme: scripts/dark-css.mjs ne banaya. Haath se mat badlo,
 :root[data-theme="dark"] body[data-mode="mera"] { --pine: #3D4BC7; --pine-2: #9AA6FF; --mint: #232A55; --paper: #0D1018; --surface: #171B27; --line: #262C3D; }
 :root[data-theme="dark"] body { background: var(--paper); }
 `;
-fs.writeFileSync(new URL('../src/dark.css', import.meta.url), vars + out.join('\n') + '\n');
+// Haath se: jahan khud-ba-khud badla rang theek nahi baitha
+const extra = `
+:root[data-theme="dark"] .chip.ghost.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+:root[data-theme="dark"] .hero .btn.light { background: rgba(255, 255, 255, 0.94); color: #0F3D33; }
+:root[data-theme="dark"] .install-card { color: var(--pine-2); }
+:root[data-theme="dark"] .install-card.notify { background: #1E2550; color: #AEB8FF; }
+`;
+fs.writeFileSync(new URL('../src/dark.css', import.meta.url), vars + out.join('\n') + '\n' + extra);
 console.log('dark.css:', out.length, 'rules');

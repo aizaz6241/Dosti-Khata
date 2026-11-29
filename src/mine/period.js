@@ -1,11 +1,12 @@
 // Muddat (hafta / mahina / saal / apni tareekhein) ke helpers. Hafta Peer (Monday) se shuru.
+import { t_ } from '../i18n.js';
 import { today } from '../lib';
 import { addDays, daysBetween } from '../../server/money.js';
 
-export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const MONTHS = [t_("January"), t_("February"), t_("March"), t_("April"), t_("May"), t_("June"), t_("July"), t_("August"), t_("September"), t_("October"), t_("November"), t_("December")];
 export const SHORT = MONTHS.map((m) => m.slice(0, 3));
-export const WD = ['Peer', 'Mangal', 'Budh', 'Jumeraat', 'Juma', 'Hafta', 'Itwaar']; // Monday pehle
-export const WD1 = ['P', 'M', 'B', 'J', 'J', 'H', 'I'];
+export const WD = [t_("Peer"), t_("Mangal"), t_("Budh"), t_("Jumeraat"), t_("Juma"), t_("Hafta"), t_("Itwaar")]; // Monday pehle
+export const WD1 = [t_("P|d1"), t_("M|d2"), t_("B|d3"), t_("J|d4"), t_("J|d5"), t_("H|d6"), t_("I|d7")];
 export { addDays, daysBetween };
 
 const wd = (d) => (new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7; // 0 = Peer
@@ -33,7 +34,7 @@ export function shiftPeriod(p, dir) {
 
 export const fmtDay = (d, withYear) => { const [y, m, dd] = d.split('-').map(Number); return `${dd} ${SHORT[m - 1]}${withYear ? ' ' + y : ''}`; };
 export function periodLabel(p) {
-  if (p.kind === 'all') return 'Shuru se ab tak';
+  if (p.kind === 'all') return t_("Shuru se ab tak");
   if (p.kind === 'month') { const [y, m] = p.from.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; }
   if (p.kind === 'year') return p.from.slice(0, 4);
   if (p.from === p.to) return fmtDay(p.from, true);
@@ -71,13 +72,13 @@ export const PRESETS = () => {
   const lw = periodOf('week', addDays(t, -7));
   const lm = shiftPeriod(periodOf('month', t), -1);
   return [
-    { id: 'today', label: 'Aaj', p: { kind: 'custom', from: t, to: t } },
-    { id: 'week', label: 'Ye hafta', p: periodOf('week', t) },
-    { id: 'lweek', label: 'Pichla hafta', p: lw },
-    { id: 'd30', label: 'Pichle 30 din', p: { kind: 'custom', from: addDays(t, -29), to: t } },
-    { id: 'month', label: 'Ye mahina', p: periodOf('month', t) },
-    { id: 'lmonth', label: 'Pichla mahina', p: lm },
-    { id: 'm3', label: '3 mahine', p: { kind: 'custom', from: shiftPeriod(periodOf('month', t), -2).from, to: periodOf('month', t).to } },
-    { id: 'year', label: 'Ye saal', p: periodOf('year', t) },
+    { id: 'today', label: t_("Aaj"), p: { kind: 'custom', from: t, to: t } },
+    { id: 'week', label: t_("Ye hafta"), p: periodOf('week', t) },
+    { id: 'lweek', label: t_("Pichla hafta"), p: lw },
+    { id: 'd30', label: t_("Pichle 30 din"), p: { kind: 'custom', from: addDays(t, -29), to: t } },
+    { id: 'month', label: t_("Ye mahina"), p: periodOf('month', t) },
+    { id: 'lmonth', label: t_("Pichla mahina"), p: lm },
+    { id: 'm3', label: t_("3 mahine"), p: { kind: 'custom', from: shiftPeriod(periodOf('month', t), -2).from, to: periodOf('month', t).to } },
+    { id: 'year', label: t_("Ye saal"), p: periodOf('year', t) },
   ];
 };

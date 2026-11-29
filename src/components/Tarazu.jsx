@@ -1,3 +1,4 @@
+import { t_ } from '../i18n.js';
 import { motion, useSpring, useTransform } from 'framer-motion';
 import { useEffect } from 'react';
 
@@ -19,7 +20,7 @@ export default function Tarazu({ meName, otherName, meColor, otherColor, tilt })
   const rHangY = useTransform(ry, (y) => y + hang);
 
   return (
-    <svg className="tarazu" viewBox={`0 0 ${W} 170`} role="img" aria-label="Hisaab ka tarazu">
+    <svg className="tarazu" viewBox={`0 0 ${W} 170`} role="img" aria-label={t_("Hisaab ka tarazu")}>
       {/* stand */}
       <line x1={cx} y1={cy} x2={cx} y2={152} className="tz-post" />
       <path d={`M${cx - 38} 156 Q${cx} 144 ${cx + 38} 156 Z`} className="tz-base" />

@@ -1,5 +1,6 @@
 // Google ka "Continue with Google" button (Google Identity Services).
 // Ek waqt mein ek hi button screen par hota hai (welcome ya "Google jodo" sheet).
+import { t_ } from './i18n.js';
 import { useEffect, useRef, useState } from 'react';
 import { api } from './lib';
 
@@ -15,7 +16,7 @@ function loadGis() {
       s.src = 'https://accounts.google.com/gsi/client';
       s.async = true;
       s.onload = () => resolve();
-      s.onerror = () => { loading = null; reject(new Error('Google load nahi hua. Internet check karo.')); };
+      s.onerror = () => { loading = null; reject(new Error(t_("Google load nahi hua. Internet check karo."))); };
       document.head.appendChild(s);
     });
   }
@@ -47,7 +48,7 @@ export function GoogleButton({ onCredential, text = 'continue_with' }) {
         }
         box.current.innerHTML = '';
         window.google.accounts.id.renderButton(box.current, { theme: 'outline', size: 'large', shape: 'pill', text, locale: 'en', width: Math.min(320, box.current.offsetWidth || 300) });
-      } catch (e) { if (!dead) setErr(e.message || 'Google load nahi hua.'); }
+      } catch (e) { if (!dead) setErr(e.message || t_("Google load nahi hua.")); }
     })();
     return () => { dead = true; };
   }, [text]);

@@ -1,4 +1,5 @@
 // Khoobsurat calendar: pehle shuru ki tareekh, phir aakhri. Upar jaldi wale options.
+import { t_ } from '../i18n.js';
 import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Check } from 'lucide-react';
@@ -7,7 +8,7 @@ import { MONTHS, WD1, PRESETS, periodLabel, daysBetween, addDays, weekday } from
 
 const pad = (n) => String(n).padStart(2, '0');
 
-export default function RangePicker({ value, onApply, applyLabel = 'Ye muddat dikhao' }) {
+export default function RangePicker({ value, onApply, applyLabel = t_("Ye muddat dikhao") }) {
   const t = today();
   const [from, setFrom] = useState(value?.kind === 'all' ? null : value?.from || null);
   const [to, setTo] = useState(value?.kind === 'all' ? null : value?.to || null);
@@ -39,9 +40,9 @@ export default function RangePicker({ value, onApply, applyLabel = 'Ye muddat di
       </div>
       <div className="rp-cal">
         <div className="rp-head">
-          <button type="button" className="icon-btn" onClick={() => move(-1)} aria-label="Pichla mahina"><ChevronLeft size={20} /></button>
+          <button type="button" className="icon-btn" onClick={() => move(-1)} aria-label={t_("Pichla mahina")}><ChevronLeft size={20} /></button>
           <AnimatePresence mode="popLayout" initial={false}><motion.b key={view} initial={{ opacity: 0, x: dir * 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -dir * 20 }}>{MONTHS[m - 1]} {y}</motion.b></AnimatePresence>
-          <button type="button" className="icon-btn" onClick={() => move(1)} aria-label="Agla mahina"><ChevronRight size={20} /></button>
+          <button type="button" className="icon-btn" onClick={() => move(1)} aria-label={t_("Agla mahina")}><ChevronRight size={20} /></button>
         </div>
         <div className="rp-grid rp-wd">{WD1.map((d, i) => <span key={i}>{d}</span>)}</div>
         <motion.div key={view} className="rp-grid" initial={{ opacity: 0, x: dir * 24 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.18 }}>
@@ -54,7 +55,7 @@ export default function RangePicker({ value, onApply, applyLabel = 'Ye muddat di
           })}
         </motion.div>
       </div>
-      <p className="rp-sum">{!from ? 'Shuru ki tareekh chuno' : !to && from ? `${periodLabel({ kind: 'custom', from, to: from })}: ab aakhri tareekh chuno (ya isi din ka dekho)` : `${periodLabel({ kind: 'custom', from, to: end })}, ${n} din`}</p>
+      <p className="rp-sum">{!from ? t_("Shuru ki tareekh chuno") : !to && from ? t_("{0}: ab aakhri tareekh chuno (ya isi din ka dekho)", periodLabel({ kind: 'custom', from, to: from })) : t_("{0}, {1} din", periodLabel({ kind: 'custom', from, to: end }), n)}</p>
       <button type="button" className="btn primary wide" disabled={!ready} onClick={() => {
         const match = presets.find((x) => presetOn(x.p));
         onApply(match && match.p.kind !== 'custom' ? match.p : { kind: 'custom', from, to: end });

@@ -1,3 +1,4 @@
+import { t_ } from '../i18n.js';
 import { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
@@ -33,7 +34,7 @@ export default function Sheet({ open, onClose, title, children, footer }) {
             <div className="sheet-grip" />
             <header className="sheet-head">
               <h2>{title}</h2>
-              <button className="icon-btn" onClick={onClose} aria-label="Band karo"><X size={20} /></button>
+              <button className="icon-btn" onClick={onClose} aria-label={t_("Band karo")}><X size={20} /></button>
             </header>
             <div className="sheet-body" onPointerDown={(e) => e.stopPropagation()}>{children}</div>
             {footer && <div className="sheet-foot">{footer}</div>}

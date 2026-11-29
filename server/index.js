@@ -466,7 +466,7 @@ app.use('/api', (req, res, next) => {
     const [id, exp, sig] = String(req.query.s).split('.');
     if (users.get(id) && Number(exp) > Date.now() / 1000 && safeEq(sig, ticketSig(id, exp))) u = users.get(id);
   }
-  if (!u) return res.status(401).json({ error: 'Dobara login karein.' });
+  if (!u || u.deleted) return res.status(401).json({ error: 'Dobara login karein.' });
   req.me = u._id;
   next();
 });
@@ -523,6 +523,26 @@ app.post('/api/account/name', async (req, res, next) => {
     const updated = await store.users.update(req.me, { name });
     users.set(req.me, updated);
     res.json(profileOf(updated));
+  } catch (e) { next(e); }
+});
+
+// Account hamesha ke liye mitao (Play Store ki shart). Apna sara Mera Hisaab, notifications, payout key, requests mit jate hain.
+// Doston ke khaton ki entries un ka bhi hisaab hain: woh rehti hain, magar aap ka naam / email / Google / username hat jata hai.
+app.post('/api/account/delete', async (req, res, next) => {
+  try {
+    if (req.body?.confirm !== 'DELETE') return res.status(400).json({ error: 'Tasdeeq nahi hui.' });
+    if (isMember(req.me)) return res.status(400).json({ error: 'Ye purana khaas account hai, is ko delete nahi kar sakte.' });
+    const id = req.me;
+    const u = users.get(id);
+    await Promise.all(['accounts', 'ptx', 'contacts', 'prefs', 'links'].map((c) => store[c].removeWhere({ owner: id })));
+    await Promise.all([store.subs.removeWhere({ user: id }), store.invites.removeWhere({ from: id }), store.invites.removeWhere({ to: id })]);
+    await store.meta.remove('hook:' + id).catch(() => {});
+    const updated = await store.users.wipe(id,
+      { name: 'Deleted user', deleted: true, deletedAt: new Date().toISOString(), tokenKey: crypto.randomBytes(24).toString('hex'), tokenGen: (u?.tokenGen || 0) + 1 },
+      ['username', 'googleSub', 'email', 'pinHash', 'pinSalt', 'guest']);
+    if (updated) users.set(id, updated);
+    for (const r of [...(streams.get(id) || [])]) r.end();
+    res.json({ ok: true });
   } catch (e) { next(e); }
 });
 

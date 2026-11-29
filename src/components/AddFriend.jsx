@@ -1,4 +1,5 @@
 // Dost jodna: QR scan, apna QR, username, WhatsApp link, link/code paste
+import { t_ } from '../i18n.js';
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ScanLine, QrCode, AtSign, MessageCircle, Link2, Users, RefreshCw, Camera } from 'lucide-react';
@@ -6,12 +7,12 @@ import { api } from '../lib';
 
 export function AddFriendMenu({ onPick }) {
   const items = [
-    ['scan', 'QR scan karo', 'Dost saamne hai? Us ka QR scan karo, khata foran shuru', ScanLine, 'm-in'],
-    ['myqr', 'Mera QR dikhao', 'Dost aap ka QR scan kare', QrCode, 'm-mv'],
-    ['byuser', 'Username se', 'Dost ka @username likho, use request jayegi', AtSign, 'm-mv2'],
-    ['whatsapp', 'WhatsApp par link bhejo', 'Dost link khole aur "Haan" dabaye', MessageCircle, 'm-in'],
-    ['paste', 'Link ya code daalo', 'Kisi ne link bheja hai? Yahan daalo', Link2, 'm-gray'],
-    ['newgroup', 'Group khata banao', 'Trip, flat, office: kai log, sab ka alag hisaab', Users, 'm-loan'],
+    ['scan', t_("QR scan karo"), t_("Dost saamne hai? Us ka QR scan karo, khata foran shuru"), ScanLine, 'm-in'],
+    ['myqr', t_("Mera QR dikhao"), t_("Dost aap ka QR scan kare"), QrCode, 'm-mv'],
+    ['byuser', t_("Username se"), t_("Dost ka @username likho, use request jayegi"), AtSign, 'm-mv2'],
+    ['whatsapp', t_("WhatsApp par link bhejo"), t_("Dost link khole aur \"Haan\" dabaye"), MessageCircle, 'm-in'],
+    ['paste', t_("Link ya code daalo"), t_("Kisi ne link bheja hai? Yahan daalo"), Link2, 'm-gray'],
+    ['newgroup', t_("Group khata banao"), t_("Trip, flat, office: kai log, sab ka alag hisaab"), Users, 'm-loan'],
   ];
   return (
     <div className="chooser">
@@ -61,13 +62,13 @@ export function MyQr({ name, onScanInstead }) {
   return (
     <div className="qr-box">
       <div className="qr-card">
-        {img ? <img src={img} alt="Mera QR code" /> : <span className="spinner" />}
+        {img ? <img src={img} alt={t_("Mera QR code")} /> : <span className="spinner" />}
       </div>
       <strong className="qr-name">{name}</strong>
       {user && <span className="qr-user">@{user}</span>}
-      {err ? <p className="err">{err}</p> : <p className="hint"><RefreshCw size={12} /> Hifazat ke liye QR har thori der baad badalta hai{left ? ` (${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')})` : ''}</p>}
-      <p className="hint">Dost apni Dosti Khata app mein <b>+ → QR scan karo</b> se ise scan kare.</p>
-      <button className="btn ghost wide" onClick={onScanInstead}><ScanLine size={18} /> Main scan karunga</button>
+      {err ? <p className="err">{err}</p> : <p className="hint"><RefreshCw size={12} />{' '}{t_("Hifazat ke liye QR har thori der baad badalta hai")}{left ? ` (${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')})` : ''}</p>}
+      <p className="hint">{t_("Dost apni Dosti Khata app mein")}{' '}<b>{t_("+ → QR scan karo")}</b>{' '}{t_("se ise scan kare.")}</p>
+      <button className="btn ghost wide" onClick={onScanInstead}><ScanLine size={18} />{' '}{t_("Main scan karunga")}</button>
     </div>
   );
 }
@@ -89,7 +90,7 @@ export function QrScan({ onCode }) {
         }, { preferredCamera: 'environment', highlightScanRegion: true, highlightCodeOutline: true, returnDetailedScanResult: true, maxScansPerSecond: 8 });
         await scanner.start();
       } catch (e) {
-        if (!dead) setErr('Camera nahi khula. Phone ki Settings mein is app ko camera ki ijazat do, ya "Link ya code daalo" use karo.');
+        if (!dead) setErr(t_("Camera nahi khula. Phone ki Settings mein is app ko camera ki ijazat do, ya \"Link ya code daalo\" use karo."));
       }
     })();
     return () => { dead = true; scanner?.stop(); scanner?.destroy(); };
@@ -98,7 +99,7 @@ export function QrScan({ onCode }) {
     <div className="qr-box">
       <div className="scan-wrap">
         <video ref={video} playsInline muted />
-        {!err && <span className="scan-hint"><Camera size={14} /> Dost ka QR camera ke saamne rakho</span>}
+        {!err && <span className="scan-hint"><Camera size={14} />{' '}{t_("Dost ka QR camera ke saamne rakho")}</span>}
       </div>
       {err && <p className="err">{err}</p>}
     </div>
@@ -111,16 +112,16 @@ export function LinkAccept({ code, onAccept, onDone }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => { api('/khatas/link/info', { method: 'POST', body: { code } }).then(setInfo).catch((e) => setErr(e.message)); }, [code]);
-  if (err) return <div className="form"><p className="err">{err}</p><button className="btn ghost wide" onClick={onDone}>Theek hai</button></div>;
+  if (err) return <div className="form"><p className="err">{err}</p><button className="btn ghost wide" onClick={onDone}>{t_("Theek hai")}</button></div>;
   if (!info) return <div className="qr-box"><span className="spinner" /></div>;
   return (
     <div className="form link-accept">
       <span className="who-av huge" style={{ '--c': '#0F8A6E' }}>{info.from.name[0]}</span>
-      <p className="sheet-text"><b>{info.from.name}</b> (@{info.from.username}) aap ke saath khata shuru karna chahta hai.</p>
+      <p className="sheet-text"><b>{info.from.name}</b> (@{info.from.username}{t_(") aap ke saath khata shuru karna chahta hai.")}</p>
       {info.existing
-        ? <button className="btn primary wide" onClick={() => onAccept(null, info.existing)}>Khata pehle se hai, kholo</button>
-        : <button className="btn primary wide" disabled={busy} onClick={async () => { setBusy(true); try { await onAccept(code); } catch (e) { setErr(e.message); } setBusy(false); }}>Haan, khata shuru karo</button>}
-      <button className="btn ghost wide" onClick={onDone}>Abhi nahi</button>
+        ? <button className="btn primary wide" onClick={() => onAccept(null, info.existing)}>{t_("Khata pehle se hai, kholo")}</button>
+        : <button className="btn primary wide" disabled={busy} onClick={async () => { setBusy(true); try { await onAccept(code); } catch (e) { setErr(e.message); } setBusy(false); }}>{t_("Haan, khata shuru karo")}</button>}
+      <button className="btn ghost wide" onClick={onDone}>{t_("Abhi nahi")}</button>
     </div>
   );
 }

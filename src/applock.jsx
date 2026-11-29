@@ -1,4 +1,5 @@
 // App lock: PIN sirf is phone par (server par nahi). Har phone ka apna PIN.
+import { t_ } from './i18n.js';
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Delete } from 'lucide-react';
@@ -30,7 +31,7 @@ export function Keypad({ onKey }) {
     <div className="keypad">
       {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].map((k, i) =>
         k === '' ? <span key={i} /> : (
-          <motion.button whileTap={{ scale: 0.9 }} key={i} className="key" onClick={() => onKey(k)} aria-label={k === 'del' ? 'Mitao' : k}>
+          <motion.button whileTap={{ scale: 0.9 }} key={i} className="key" onClick={() => onKey(k)} aria-label={k === 'del' ? t_("Mitao") : k}>
             {k === 'del' ? <Delete size={22} /> : k}
           </motion.button>
         )
@@ -57,7 +58,7 @@ export function AppLockScreen({ name, google, onUnlock, onLogout }) {
     const ok = await checkAppLock(next);
     setBusy(false);
     if (ok) return onUnlock();
-    setFails(fails + 1); setPin(''); setErr('PIN ghalat hai.');
+    setFails(fails + 1); setPin(''); setErr(t_("PIN ghalat hai."));
     navigator.vibrate?.(60);
   };
 
@@ -66,14 +67,14 @@ export function AppLockScreen({ name, google, onUnlock, onLogout }) {
       <div className="lock">
         <div className="lock-top">
           <img src="/icons/icon-192.png" alt="" className="lock-logo" />
-          <h1>PIN bhool gaye?</h1>
+          <h1>{t_("PIN bhool gaye?")}</h1>
           {google
-            ? <p>Log out karo, phir Google se dobara login karo. Sara data wapis aa jayega, phir naya PIN lagao.</p>
-            : <p className="warn-text">Aap ka account Google se juda nahi. Log out kiya to yeh data wapis nahi milega.</p>}
+            ? <p>{t_("Log out karo, phir Google se dobara login karo. Sara data wapis aa jayega, phir naya PIN lagao.")}</p>
+            : <p className="warn-text">{t_("Aap ka account Google se juda nahi. Log out kiya to yeh data wapis nahi milega.")}</p>}
         </div>
         <div className="welcome-actions">
-          <button className={'btn wide ' + (google ? 'primary' : 'danger sure')} onClick={onLogout}>{google ? 'Log out karo' : 'Phir bhi log out karo'}</button>
-          <button className="btn wide ghost" onClick={() => setForgot(false)}>Wapis</button>
+          <button className={'btn wide ' + (google ? 'primary' : 'danger sure')} onClick={onLogout}>{google ? t_("Log out karo") : t_("Phir bhi log out karo")}</button>
+          <button className="btn wide ghost" onClick={() => setForgot(false)}>{t_("Wapis")}</button>
         </div>
       </div>
     );
@@ -83,14 +84,14 @@ export function AppLockScreen({ name, google, onUnlock, onLogout }) {
       <div className="lock-top">
         <img src="/icons/icon-192.png" alt="" className="lock-logo" />
         <h1>{name}</h1>
-        <p>App lock PIN likho</p>
+        <p>{t_("App lock PIN likho")}</p>
       </div>
       <motion.div className="pin-dots" animate={err ? { x: [0, -10, 10, -6, 6, 0] } : {}} transition={{ duration: 0.4 }} key={err + fails}>
         {[0, 1, 2, 3].map((i) => <span key={i} className={i < pin.length ? 'on' : ''} />)}
       </motion.div>
       <p className="lock-msg">{err || ' '}</p>
       <Keypad onKey={press} />
-      <button className="link-btn" onClick={() => setForgot(true)}>PIN bhool gaye?</button>
+      <button className="link-btn" onClick={() => setForgot(true)}>{t_("PIN bhool gaye?")}</button>
     </div>
   );
 }
@@ -103,21 +104,21 @@ export function AppLockForm({ google, onDone }) {
   const digits = (v) => v.replace(/\D/g, '').slice(0, 4);
   const submit = async (ev) => {
     ev.preventDefault(); setErr('');
-    if (pin.length !== 4) return setErr('PIN 4 hindson ka ho.');
-    if (easyPin(pin)) return setErr('Itna aasaan PIN nahi (1111, 1234). Koi aur rakho.');
-    if (pin !== again) return setErr('PIN dono dafa ek jaisa likho.');
+    if (pin.length !== 4) return setErr(t_("PIN 4 hindson ka ho."));
+    if (easyPin(pin)) return setErr(t_("Itna aasaan PIN nahi (1111, 1234). Koi aur rakho."));
+    if (pin !== again) return setErr(t_("PIN dono dafa ek jaisa likho."));
     await setAppLock(pin);
     onDone();
   };
   return (
     <form className="form" onSubmit={submit}>
-      <label className="pin-field"><span>Naya PIN</span><input type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={(e) => setPin(digits(e.target.value))} /></label>
-      <label className="pin-field"><span>PIN dobara</span><input type="password" inputMode="numeric" autoComplete="new-password" value={again} onChange={(e) => setAgain(digits(e.target.value))} /></label>
+      <label className="pin-field"><span>{t_("Naya PIN")}</span><input type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={(e) => setPin(digits(e.target.value))} /></label>
+      <label className="pin-field"><span>{t_("PIN dobara")}</span><input type="password" inputMode="numeric" autoComplete="new-password" value={again} onChange={(e) => setAgain(digits(e.target.value))} /></label>
       {err && <p className="err">{err}</p>}
       {google
-        ? <p className="hint">Yeh PIN sirf is phone ke liye hai. Bhool gaye to Google se dobara login karke naya laga sakte ho.</p>
-        : <p className="hint warn-text">Aap ka account Google se juda nahi. PIN bhool gaye to data wapis nahi milega. Pehle Google jod lo to behtar.</p>}
-      <button className="btn primary" disabled={!pin || !again}>PIN lagao</button>
+        ? <p className="hint">{t_("Yeh PIN sirf is phone ke liye hai. Bhool gaye to Google se dobara login karke naya laga sakte ho.")}</p>
+        : <p className="hint warn-text">{t_("Aap ka account Google se juda nahi. PIN bhool gaye to data wapis nahi milega. Pehle Google jod lo to behtar.")}</p>}
+      <button className="btn primary" disabled={!pin || !again}>{t_("PIN lagao")}</button>
     </form>
   );
 }

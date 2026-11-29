@@ -1,4 +1,5 @@
 // Halke, saaf SVG charts: donut (hissa), bars (raqam), line (raftar). Tap / hover par raqam.
+import { t_ } from '../i18n.js';
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { money } from './meta';
@@ -8,7 +9,7 @@ export const OTHER_COLOR = '#A3AABB';
 const short = (v) => (v >= 1e6 ? (v / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : v >= 1000 ? (v / 1000).toFixed(v >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(Math.round(v)));
 
 /* ---------- Donut ---------- */
-export function Donut({ items, total, centerLabel = 'Kul' }) {
+export function Donut({ items, total, centerLabel = t_("Kul") }) {
   const [on, setOn] = useState(null);
   const R = 62, r = 42, C = 80;
   let a0 = -Math.PI / 2;
@@ -28,7 +29,7 @@ export function Donut({ items, total, centerLabel = 'Kul' }) {
   const cur = on != null ? items[on] : null;
   return (
     <div className="donut-wrap">
-      <svg viewBox="0 0 160 160" className="donut" role="img" aria-label="Kharche ka hissa">
+      <svg viewBox="0 0 160 160" className="donut" role="img" aria-label={t_("Kharche ka hissa")}>
         {arcs.map((a) => (
           <motion.path key={a.id} d={a.d} fill={a.color} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: on == null || on === a.i ? 1 : 0.28, scale: on === a.i ? 1.04 : 1 }}
             style={{ transformOrigin: '80px 80px', cursor: 'pointer' }} transition={{ duration: 0.25 }} onClick={() => setOn(on === a.i ? null : a.i)} onMouseEnter={() => setOn(a.i)} onMouseLeave={() => setOn(null)} />
@@ -59,9 +60,9 @@ export function Bars({ data, avg, highlight, height = 150, color = 'var(--pine-2
   const cur = on != null ? data[on] : null;
   return (
     <div className="chart-box">
-      <svg viewBox={`0 0 ${W} ${H}`} className="bars" role="img" aria-label="Raqam ka chart" onMouseLeave={() => setOn(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="bars" role="img" aria-label={t_("Raqam ka chart")} onMouseLeave={() => setOn(null)}>
         <line x1="0" x2={W} y1={H - pb} y2={H - pb} className="axis" />
-        {avg > 0 && <><line x1="0" x2={W} y1={y(avg)} y2={y(avg)} className="avg" /><text x={W} y={y(avg) - 4} textAnchor="end" className="avg-t">avg {short(avg)}</text></>}
+        {avg > 0 && <><line x1="0" x2={W} y1={y(avg)} y2={y(avg)} className="avg" /><text x={W} y={y(avg) - 4} textAnchor="end" className="avg-t">{t_("avg {0}", short(avg))}</text></>}
         {data.map((d, i) => {
           const x = i * slot + (slot - bw) / 2; const h = Math.max(d.v > 0 ? 3 : 0, H - pb - y(d.v));
           const r = Math.min(4, bw / 2, h);
@@ -75,7 +76,7 @@ export function Bars({ data, avg, highlight, height = 150, color = 'var(--pine-2
           );
         })}
       </svg>
-      <div className={'chart-tip' + (cur ? ' show' : '')}>{cur ? <><span>{cur.title || cur.label}</span><b>{fmt(cur.v)}</b></> : <span>Bar par tap karo</span>}</div>
+      <div className={'chart-tip' + (cur ? ' show' : '')}>{cur ? <><span>{cur.title || cur.label}</span><b>{fmt(cur.v)}</b></> : <span>{t_("Bar par tap karo")}</span>}</div>
     </div>
   );
 }
@@ -97,11 +98,11 @@ export function PaceLine({ now, prev, limit, labels }) {
   };
   return (
     <div className="chart-box">
-      <svg viewBox={`0 0 ${W} ${H}`} className="pace" role="img" aria-label="Kharche ki raftar" onMouseMove={move} onTouchStart={move} onTouchMove={move} onMouseLeave={() => setOn(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="pace" role="img" aria-label={t_("Kharche ki raftar")} onMouseMove={move} onTouchStart={move} onTouchMove={move} onMouseLeave={() => setOn(null)}>
         <defs><linearGradient id="paceFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="var(--pine-2)" stopOpacity=".22" /><stop offset="1" stopColor="var(--pine-2)" stopOpacity="0" /></linearGradient></defs>
         {[0.5, 1].map((f) => <line key={f} x1="0" x2={W} y1={y((max / 1.08) * f)} y2={y((max / 1.08) * f)} className="grid" />)}
         <line x1="0" x2={W} y1={H - pb} y2={H - pb} className="axis" />
-        {limit > 0 && <><line x1="0" x2={W} y1={y(limit)} y2={y(limit)} className="limit" /><text x={W - 2} y={y(limit) - 5} textAnchor="end" className="limit-t">Budget {short(limit)}</text></>}
+        {limit > 0 && <><line x1="0" x2={W} y1={y(limit)} y2={y(limit)} className="limit" /><text x={W - 2} y={y(limit) - 5} textAnchor="end" className="limit-t">{t_("Budget")}{' '}{short(limit)}</text></>}
         {prev.length > 1 && <path d={path(prev)} className="l-prev" />}
         {area && <motion.path d={area} fill="url(#paceFill)" initial={{ opacity: 0 }} animate={{ opacity: 1 }} />}
         {now.length > 1 && <motion.path d={path(now)} className="l-now" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.8, ease: 'easeOut' }} />}
@@ -112,9 +113,9 @@ export function PaceLine({ now, prev, limit, labels }) {
         <text x={W - pr} y={H - 5} textAnchor="end" className="tick">{labels[1]}</text>
       </svg>
       <div className={'chart-tip' + (on != null ? ' show' : '')}>
-        {on != null ? <><span>Din {on + 1}</span><b>{now[on] != null ? money(now[on]) : '–'}</b><small>pichli dafa {money(prev[on] ?? 0)}</small></> : <span>Line par ungli phirao</span>}
+        {on != null ? <><span>{t_("Din")}{' '}{on + 1}</span><b>{now[on] != null ? money(now[on]) : '–'}</b><small>{t_("pichli dafa")}{' '}{money(prev[on] ?? 0)}</small></> : <span>{t_("Line par ungli phirao")}</span>}
       </div>
-      <div className="legend-row"><span><i className="sw-now" /> Is dafa</span><span><i className="sw-prev" /> Pichli dafa</span>{limit > 0 && <span><i className="sw-lim" /> Budget</span>}</div>
+      <div className="legend-row"><span><i className="sw-now" />{' '}{t_("Is dafa")}</span><span><i className="sw-prev" />{' '}{t_("Pichli dafa")}</span>{limit > 0 && <span><i className="sw-lim" />{' '}{t_("Budget")}</span>}</div>
     </div>
   );
 }

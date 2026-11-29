@@ -12,8 +12,8 @@
   --ok: #1E8F5F;
   --due: #C9443B;
   --part: #A86C12;
-  --display: 'Bricolage Grotesque Variable', system-ui, sans-serif;
-  --body: 'Figtree Variable', system-ui, sans-serif;
+  --display: 'Bricolage Grotesque Variable', 'Noto Naskh Arabic', system-ui, sans-serif;
+  --body: 'Figtree Variable', 'Noto Naskh Arabic', system-ui, sans-serif;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
   color-scheme: light;
@@ -1358,3 +1358,101 @@ body[data-mode="dosti"] .acc-opt.add { border-color: #A9CDBE; }
   .bp-hero-row > :first-child { grid-column: 1 / -1; }
 }
 .payout .hint { text-align: left; }
+
+/* ================= Account banana: bank / wallet / exchange ================= */
+.inst-badge { flex: none; width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; font-family: var(--display); font-weight: 800; font-size: 13.5px; letter-spacing: -0.02em; color: #fff;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--ib) 82%, white), var(--ib)); box-shadow: inset 0 -2px 0 rgba(0,0,0,.12), 0 6px 14px -8px var(--ib); }
+.ak { display: grid; gap: 10px; }
+.ak-card { display: flex; gap: 14px; align-items: center; text-align: left; background: var(--surface); border-radius: 20px; padding: 14px 16px; border: 1.5px solid transparent; }
+.ak-card:active { border-color: var(--kc); }
+.ak-card .acc-ic { width: 48px; height: 48px; border-radius: 16px; display: grid; place-items: center; color: var(--kc); background: var(--kc-bg); flex: none; }
+.ak-card b { display: block; font-family: var(--display); font-size: 17px; }
+.ak-card small { color: var(--muted); font-size: 13px; }
+.ip { display: grid; gap: 12px; }
+.ip-top { display: flex; gap: 6px; align-items: center; position: sticky; top: -2px; z-index: 2; background: var(--paper); padding: 2px 0 6px; }
+.ip-search { flex: 1; margin: 0; }
+.ip-custom { display: flex; gap: 12px; align-items: center; text-align: left; border: 1.5px dashed var(--line); border-radius: 18px; padding: 12px 14px; }
+.ip-custom b { display: block; font-size: 15px; } .ip-custom small { color: var(--muted); font-size: 12.5px; }
+.ip-plus { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; background: var(--surface); color: var(--pine-2); flex: none; }
+.ip-group h4 { margin: 4px 6px 8px; font-size: 12.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 700; }
+.ip-list { background: var(--surface); border-radius: 20px; overflow: hidden; }
+.ip-item { width: 100%; display: flex; align-items: center; gap: 12px; padding: 11px 14px; text-align: left; position: relative; }
+.ip-item + .ip-item::before { content: ''; position: absolute; top: 0; left: 68px; right: 14px; height: 1px; background: var(--line); }
+.ip-item:active { background: var(--paper); }
+.ip-t { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.ip-t b { font-size: 15.5px; font-weight: 700; }
+.ip-t small { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ip-badge, .ip-cur { font-style: normal; font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 99px; flex: none; }
+.ip-badge { background: #FFF0CC; color: #946100; } .ip-cur { background: var(--paper); color: var(--muted); }
+.ad-head { display: flex; align-items: center; gap: 12px; text-align: left; background: var(--surface); border-radius: 20px; padding: 12px 14px; }
+.ad-head > span:not(.inst-badge):not(.acc-ic) { flex: 1; min-width: 0; display: grid; } .ad-head b { font-family: var(--display); font-size: 17px; } .ad-head small { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ad-head em { font-style: normal; font-size: 13px; font-weight: 700; color: var(--pine-2); }
+.ad-head .acc-ic { border-radius: 14px; display: grid; place-items: center; color: var(--kc); background: var(--kc-bg); flex: none; }
+.acc-wrap { position: relative; min-width: 0; }
+.acc-wrap .acc-tile { width: 100%; height: 100%; }
+.acc-tile .inst-badge, .acc-tile > .acc-ic { margin-bottom: 8px; position: relative; z-index: 1; border-radius: 11px; }
+.acc-minus { position: absolute; top: 8px; right: 8px; z-index: 3; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--paper); color: var(--due); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.acc-minus:active { transform: scale(.9); }
+.acc-add { place-content: center; justify-items: center; gap: 6px; color: var(--pine-2); font-weight: 700; font-size: 13.5px; border: 1.5px dashed var(--line); background: transparent; min-height: 112px; }
+.acc-add::after { display: none; }
+.ac-card .inst-badge { width: 44px; height: 44px; border-radius: 15px; }
+.set-appear { display: grid; gap: 8px; background: var(--surface); border-radius: 18px; padding: 14px; margin-bottom: 6px; }
+.set-appear .seg.three { margin: 0 0 6px; }
+.set-lbl { font-size: 12.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.set-appear .seg-opt { font-size: 14px; }
+
+/* ================= Khaton ki list: WhatsApp jaisi ================= */
+.kl-search { margin: 10px 0 2px; }
+.kl-top, .kl-bottom { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.kl-top .entry-title { flex: 1; min-width: 0; }
+.kl-when { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.kl-bottom .entry-sub { flex: 1; min-width: 0; }
+.kl-bal { font-weight: 700; color: var(--muted); }
+.kl-bal.in { color: var(--ok); } .kl-bal.out { color: #B7791F; }
+.kl-badge { flex: none; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 99px; display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 800; color: #fff; background: var(--due); box-shadow: 0 4px 10px -4px var(--due); }
+.kl-badge.soft { background: #E0A021; box-shadow: none; }
+.kl-row.unread .entry-title { font-weight: 800; }
+.kl-row.unread .kl-when { color: var(--due); font-weight: 700; }
+.kl-row.unread .entry-sub { color: var(--ink); }
+/* Khate mein naye (dost ne likha / badla) */
+.entry.is-new { background: linear-gradient(90deg, color-mix(in srgb, var(--ok) 13%, transparent), transparent 70%); }
+.entry.is-new::after { content: 'Naya'; position: absolute; top: 8px; right: 12px; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #fff; background: var(--ok); padding: 2px 7px; border-radius: 99px; }
+.entry.is-new .entry-icon { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 55%, transparent); }
+.payer-pick.need .seg { box-shadow: 0 0 0 2px var(--due); animation: needp 1.6s ease-in-out infinite; }
+.payer-pick .field-label em { font-style: normal; color: var(--due); font-weight: 700; margin-left: 6px; }
+@keyframes needp { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--due) 35%, transparent); } }
+
+/* Urdu: sirf likhai Urdu, layout wohi (left se right). Har jumla apni simt khud samjhe, alignment na badle. */
+html[data-lang="ur"] body { text-align: left; }
+html[data-lang="ur"] body * { unicode-bidi: plaintext; letter-spacing: normal !important; }
+html[data-lang="ur"] body svg, html[data-lang="ur"] body svg * { unicode-bidi: normal; }
+html[data-lang="ur"] input, html[data-lang="ur"] textarea { text-align: inherit; }
+html[data-lang="ur"] .hero-amt, html[data-lang="ur"] [class*="amt"] { unicode-bidi: isolate; direction: ltr; }
+html[data-lang="ur"] small, html[data-lang="ur"] .muted { line-height: 1.55; }
+
+/* Len-den: khate mein mera hissa (account se paise nahi hile) */
+.src-badge.kh { color: #0F6B55; background: #DDF3EA; }
+.share-row .entry-icon.m-share { background: #E6F4EE; color: #0F7A5E; }
+.share-row .entry-amt.share { color: var(--ink); opacity: .78; font-weight: 700; }
+.share-row .entry-side { display: grid; justify-items: end; gap: 4px; }
+.share-row .pill { font-size: 10.5px; height: 20px; padding: 0 8px; }
+.share-sum { margin: 4px 0 14px; padding: 14px 15px 12px; border-radius: 18px; background: linear-gradient(135deg, #E8F6F0, #F3F8FF); border: 1px solid #D5EBE2; }
+.share-sum .ss-top { display: flex; align-items: center; gap: 8px; color: #0F5C4A; font-weight: 700; font-size: 14px; }
+.share-sum .ss-top b { margin-left: auto; font-size: 17px; font-variant-numeric: tabular-nums; }
+.share-sum .ss-parts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 8px; font-size: 12.5px; color: var(--muted); }
+.share-sum .ss-parts b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.share-sum .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.share-sum .dot.ok { background: #3D4BC7; } .share-sum .dot.ok2 { background: #16A36E; } .share-sum .dot.due { background: #E5534B; }
+.share-sum small { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+
+/* Account delete */
+.set-row.del-acc { color: #C2362F; }
+.set-row.del-acc small { color: #C2362F; opacity: .75; }
+.del-list { margin: 0 0 6px; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; color: var(--ink); }
+.del-sheet .sheet-text.muted { font-size: 13px; color: var(--muted); }
+
+/* Pin kiye hue khate */
+.kl-row { -webkit-touch-callout: none; user-select: none; }
+.kl-row .kl-pin { color: var(--muted); margin-left: 6px; flex: none; transform: rotate(35deg); }
+.kl-row.pinned { background: linear-gradient(90deg, rgba(31, 122, 98, 0.06), transparent 60%), var(--surface); }
+.kl-hint { display: flex; align-items: center; justify-content: center; gap: 4px; margin: 10px 0 0; font-size: 11.5px; color: var(--muted); grid-column: 1 / -1; }

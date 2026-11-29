@@ -1,3 +1,4 @@
+import { t_ } from '../i18n.js';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -23,7 +24,7 @@ export default function EntryDetail({ e, me, byId, names, colors, onEdit, onOpen
   const Icon = cat.icon;
   const v = view(e, me, names);
   const otherId = Object.keys(names).find((p) => p !== me);
-  const linkTitle = (x) => (x ? cap(x.note) || (x.type === 'payment' ? 'Payment' : catOf(x.category).label) : 'Entry');
+  const linkTitle = (x) => (x ? cap(x.note) || (x.type === 'payment' ? t_("Payment") : catOf(x.category).label) : t_("Entry"));
   const links = isPay ? c.cleared : isLoan ? [...c.cleared, ...c.settledBy] : c.settledBy;
   const canEdit = !e.createdBy || e.createdBy === me;
 
@@ -44,53 +45,53 @@ export default function EntryDetail({ e, me, byId, names, colors, onEdit, onOpen
         const lc = last?.changes.find((c) => c.f === 'share');
         return (
           <p className="edited-banner">
-            <Pencil size={14} /> Ye entry {e.edits.length} dafa badli gayi{first && lc ? `. Pehle ${rs(first.from)} thi, ab ${rs(lc.to)} hai` : ''}.
+            <Pencil size={14} />{' '}{t_("Ye entry")}{' '}{e.edits.length}{' '}{t_("dafa badli gayi")}{first && lc ? t_(". Pehle {0} thi, ab {1} hai", rs(first.from), rs(lc.to)) : ''}.
           </p>
         );
       })()}
 
       <dl className="facts">
-        <div><dt>Kya hua</dt><dd>{v.line}</dd></div>
-        {e.parts?.length > 1 && (e.createdBy === me || e.paidBy === me) && <div><dt>Hisaab</dt><dd>{e.parts.map((x) => Math.round(x).toLocaleString('en-PK')).join(' + ')} = {rs(e.amount)}</dd></div>}
+        <div><dt>{t_("Kya hua")}</dt><dd>{v.line}</dd></div>
+        {e.parts?.length > 1 && (e.createdBy === me || e.paidBy === me) && <div><dt>{t_("Hisaab")}</dt><dd>{e.parts.map((x) => Math.round(x).toLocaleString('en-PK')).join(' + ')} = {rs(e.amount)}</dd></div>}
         {isPay ? (
           <>
-            <div><dt>Purane hisaab mein lage</dt><dd>{rs(c.owed - c.left)}</dd></div>
-            {c.left > 0 && <div><dt>Advance</dt><dd>{rs(c.left)} {e.to === me ? 'aap' : names[e.to]} ke paas</dd></div>}
+            <div><dt>{t_("Purane hisaab mein lage")}</dt><dd>{rs(c.owed - c.left)}</dd></div>
+            {c.left > 0 && <div><dt>{t_("Advance")}</dt><dd>{rs(c.left)} {e.to === me ? 'aap' : names[e.to]}{' '}{t_("ke paas")}</dd></div>}
           </>
         ) : v.personal ? (
-          <div><dt>Hisaab par asar</dt><dd>Koi nahi</dd></div>
+          <div><dt>{t_("Hisaab par asar")}</dt><dd>{t_("Koi nahi")}</dd></div>
         ) : (
-          <div><dt>{isLoan ? 'Qarz abhi baqi' : 'Abhi baqi'}</dt><dd>{rs(c.left)}</dd></div>
+          <div><dt>{isLoan ? t_("Qarz abhi baqi") : t_("Abhi baqi")}</dt><dd>{rs(c.left)}</dd></div>
         )}
-        <div><dt>Haalat</dt><dd><StatusPill e={e} /></dd></div>
-        {e.createdBy && <div><dt>Likha</dt><dd>{e.createdBy === me ? 'Aap ne' : `${names[e.createdBy]} ne`}</dd></div>}
+        <div><dt>{t_("Haalat")}</dt><dd><StatusPill e={e} /></dd></div>
+        {e.createdBy && <div><dt>{t_("Likha")}</dt><dd>{e.createdBy === me ? t_("Aap ne") : t_("{0} ne", names[e.createdBy])}</dd></div>}
       </dl>
 
       {e.type !== 'expense' && (
         e.confirmedAt ? (
-          <p className="confirm-done"><BadgeCheck size={18} /> {e.confirmedBy === me ? 'Aap' : names[e.confirmedBy]} ne tasdeeq ki ke {e.type === 'loan' ? 'qarz' : 'paise'} mil gaye<small>{whenAt(e.confirmedAt)}</small></p>
+          <p className="confirm-done"><BadgeCheck size={18} /> {e.confirmedBy === me ? t_("Aap") : names[e.confirmedBy]}{' '}{t_("ne tasdeeq ki ke")}{' '}{e.type === 'loan' ? 'qarz' : 'paise'}{' '}{t_("mil gaye")}<small>{whenAt(e.confirmedAt)}</small></p>
         ) : e.to === me ? (
-          <button className="btn confirm wide" onClick={() => onConfirm(e)}><BadgeCheck size={19} /> Haan, {rs(e.amount)} mil gaye</button>
+          <button className="btn confirm wide" onClick={() => onConfirm(e)}><BadgeCheck size={19} />{' '}{t_("Haan,")}{' '}{rs(e.amount)}{' '}{t_("mil gaye")}</button>
         ) : (
-          <p className="confirm-wait"><Hourglass size={16} /> {names[e.to]} ki tasdeeq baqi hai ke {e.type === 'loan' ? 'qarz' : 'paise'} mil gaye</p>
+          <p className="confirm-wait"><Hourglass size={16} /> {names[e.to]}{' '}{t_("ki tasdeeq baqi hai ke")}{' '}{e.type === 'loan' ? 'qarz' : 'paise'}{' '}{t_("mil gaye")}</p>
         )
       )}
 
       {shot && (
         <section className="shot">
-          <h3>{isLoan ? 'Qarz ka screenshot' : 'Payment ka screenshot'}</h3>
-          <button className="shot-thumb" onClick={() => setZoom(true)} aria-label="Screenshot bara karo">
-            <img src={shot} alt="Screenshot" loading="lazy" />
+          <h3>{isLoan ? t_("Qarz ka screenshot") : t_("Payment ka screenshot")}</h3>
+          <button className="shot-thumb" onClick={() => setZoom(true)} aria-label={t_("Screenshot bara karo")}>
+            <img src={shot} alt={t_("Screenshot")} loading="lazy" />
           </button>
         </section>
       )}
 
       {links.length > 0 && (
         <section className="links">
-          <h3>{isPay ? 'Is payment se ye clear hue' : isLoan ? 'Hisaab mein kahan laga' : 'Ye kis se clear hua'}</h3>
+          <h3>{isPay ? t_("Is payment se ye clear hue") : isLoan ? t_("Hisaab mein kahan laga") : t_("Ye kis se clear hua")}</h3>
           {links.map((l) => {
             const x = byId[l.id];
-            const how = isPay || isLoan ? '' : x?.type === 'payment' ? ', payment se' : x?.type === 'loan' ? ', qarz se adjust' : ', doosre kharche se adjust';
+            const how = isPay || isLoan ? '' : x?.type === 'payment' ? t_(", payment se") : x?.type === 'loan' ? t_(", qarz se adjust") : t_(", doosre kharche se adjust");
             return (
               <button key={l.id} className="link-row" onClick={() => x && onOpen(x)}>
                 <span>{linkTitle(x)}<small>{x ? `${dayLabel(x.date)}, ${timeLabel(x)}${how}` : ''}</small></span>
@@ -103,13 +104,13 @@ export default function EntryDetail({ e, me, byId, names, colors, onEdit, onOpen
 
       {e.history?.length > 0 && (
         <section className="history">
-          <h3>Is entry ki history</h3>
+          <h3>{t_("Is entry ki history")}</h3>
           <ol>
             {[...e.history].reverse().map((a) => (
               <li key={a._id}>
                 <span className="h-dot" style={{ '--c': colors[a.by] }} />
                 <div>
-                  <p><span><b>{a.by === me ? 'Aap' : names[a.by]}</b> ne {{ create: 'likhi', update: 'badli', confirm: 'tasdeeq ki: mil gaye ✓' }[a.action] || 'badli'}</span><small>{whenAt(a.at)}</small></p>
+                  <p><span><b>{a.by === me ? t_("Aap") : names[a.by]}</b>{' '}{t_("ne")}{' '}{{ create: t_("likhi"), update: t_("badli"), confirm: t_("tasdeeq ki: mil gaye ✓") }[a.action] || t_("badli")}</span><small>{whenAt(a.at)}</small></p>
                   {a.action === 'update' && <ChangeList lines={changeLines(a, me, names)} />}
                 </div>
               </li>
@@ -120,16 +121,16 @@ export default function EntryDetail({ e, me, byId, names, colors, onEdit, onOpen
 
       {extra}
       {canEdit ? (
-        <button className="btn ghost wide" onClick={onEdit}><Pencil size={16} /> Entry badlo</button>
+        <button className="btn ghost wide" onClick={onEdit}><Pencil size={16} />{' '}{t_("Entry badlo")}</button>
       ) : (
-        <p className="locked-note"><Lock size={14} /> Ye entry {names[otherId]} ne likhi hai, sirf wohi badal sakta hai.</p>
+        <p className="locked-note"><Lock size={14} />{' '}{t_("Ye entry")}{' '}{names[otherId]}{' '}{t_("ne likhi hai, sirf wohi badal sakta hai.")}</p>
       )}
 
       {createPortal(<AnimatePresence>
         {zoom && (
           <motion.div className="viewer" onClick={() => setZoom(false)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <motion.img src={shot} alt="Screenshot" initial={{ scale: 0.92 }} animate={{ scale: 1 }} exit={{ scale: 0.92 }} />
-            <span>Band karne ke liye tap karo</span>
+            <motion.img src={shot} alt={t_("Screenshot")} initial={{ scale: 0.92 }} animate={{ scale: 1 }} exit={{ scale: 0.92 }} />
+            <span>{t_("Band karne ke liye tap karo")}</span>
           </motion.div>
         )}
       </AnimatePresence>, document.body)}

@@ -1,3 +1,4 @@
+import { t_ } from './i18n.js';
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronRight, ChevronLeft, MessageCircle, Plus, ArrowUpRight, Smartphone, X, Delete, Bell, Share, SquarePlus, EllipsisVertical, Download, Search, Check } from 'lucide-react';
@@ -24,13 +25,13 @@ export function Lock({ people, colors, onLogin, error, busy, onBack }) {
   if (!person) {
     return (
       <div className="lock">
-        {onBack && <button className="lock-back" onClick={onBack}><ChevronLeft size={18} /> Wapis</button>}
+        {onBack && <button className="lock-back" onClick={onBack}><ChevronLeft size={18} />{' '}{t_("Wapis")}</button>}
         <div className="lock-top">
           <img src="/icons/icon-192.png" alt="" className="lock-logo" />
-          <h1>Dosti Khata</h1>
-          <p className="tagline">Hisaab saaf, dosti pakki</p>
+          <h1>{t_("Dosti Khata")}</h1>
+          <p className="tagline">{t_("Hisaab saaf, dosti pakki")}</p>
         </div>
-        <p className="pick-label">Apna account chuno</p>
+        <p className="pick-label">{t_("Apna account chuno")}</p>
         <div className="who-grid">
           {people.map((p, i) => (
             <motion.button key={p.id} className="who-card" style={{ '--c': colors[p.id] }}
@@ -42,18 +43,18 @@ export function Lock({ people, colors, onLogin, error, busy, onBack }) {
             </motion.button>
           ))}
         </div>
-        <p className="brand">by <b>EZOX</b></p>
+        <p className="brand">by <b>{t_("EZOX")}</b></p>
       </div>
     );
   }
 
   return (
     <div className="lock">
-      <button className="lock-back" onClick={() => { setWho(null); setPin(''); }}><ChevronLeft size={18} /> Account badlo</button>
+      <button className="lock-back" onClick={() => { setWho(null); setPin(''); }}><ChevronLeft size={18} />{' '}{t_("Account badlo")}</button>
       <div className="lock-top">
         <span className="who-av huge" style={{ '--c': colors[person.id] }}>{person.name[0]}</span>
         <h1>{person.name}</h1>
-        <p>Apna PIN likho</p>
+        <p>{t_("Apna PIN likho")}</p>
       </div>
       <motion.div className="pin-dots" animate={error ? { x: [0, -10, 10, -6, 6, 0] } : {}} transition={{ duration: 0.4 }} key={error || 'ok'}>
         {Array.from({ length: Math.max(len, pin.length, 4) }, (_, i) => <span key={i} className={i < pin.length ? 'on' : ''} />)}
@@ -61,8 +62,8 @@ export function Lock({ people, colors, onLogin, error, busy, onBack }) {
       <p className="lock-msg">{error || ' '}</p>
       <div className="keypad">
         {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].map((k, i) =>
-          k === '' ? <motion.button whileTap={{ scale: 0.9 }} key={i} className="key" disabled={pin.length < 4 || busy} onClick={() => go(pin)} aria-label="Kholo"><Check size={22} /></motion.button> : (
-            <motion.button whileTap={{ scale: 0.9 }} key={i} className="key" onClick={() => (k === 'del' ? setPin(pin.slice(0, -1)) : press(k))} aria-label={k === 'del' ? 'Mitao' : k}>
+          k === '' ? <motion.button whileTap={{ scale: 0.9 }} key={i} className="key" disabled={pin.length < 4 || busy} onClick={() => go(pin)} aria-label={t_("Kholo")}><Check size={22} /></motion.button> : (
+            <motion.button whileTap={{ scale: 0.9 }} key={i} className="key" onClick={() => (k === 'del' ? setPin(pin.slice(0, -1)) : press(k))} aria-label={k === 'del' ? t_("Mitao") : k}>
               {k === 'del' ? <Delete size={22} /> : k}
             </motion.button>
           )
@@ -73,7 +74,7 @@ export function Lock({ people, colors, onLogin, error, busy, onBack }) {
 }
 
 /* ---------------- Home ---------------- */
-export function Home({ data, me, otherId, names, colors, onAdd, onOpen, goKhata, canInstall, onInstall, onDismissInstall, canNotify, onNotify, onConfirm }) {
+export function Home({ data, me, otherId, names, colors, newKeys, onAdd, onOpen, goKhata, canInstall, onInstall, onDismissInstall, canNotify, onNotify, onConfirm }) {
   const [notifyHidden, setNotifyHidden] = useState(false);
   const { balance } = data;
   const stats = data.homeStats;
@@ -84,10 +85,10 @@ export function Home({ data, me, otherId, names, colors, onAdd, onOpen, goKhata,
   const mag = balance.amount > 0 ? Math.min(13, 4 + 3 * Math.log10(balance.amount + 1)) : 0;
   const tilt = owedToMe ? -mag : iOwe ? mag : 0;
 
-  const sentence = balance.amount === 0 ? 'Hisaab bilkul barabar hai' : owedToMe ? `${other} ne aap ko dene hain` : `Aap ne ${other} ko dene hain`;
+  const sentence = balance.amount === 0 ? t_("Hisaab bilkul barabar hai") : owedToMe ? t_("{0} ne aap ko dene hain", other) : t_("Aap ne {0} ko dene hain", other);
 
   const wa = () => {
-    const text = `Assalam o Alaikum ${other}! Dosti Khata ke hisaab se aap ne mujhe ${rs(balance.amount)} dene hain. ${location.origin}`;
+    const text = t_("Assalam o Alaikum {0}! Dosti Khata ke hisaab se aap ne mujhe {1} dene hain. {2}", other, rs(balance.amount), location.origin);
     window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
   };
 
@@ -97,7 +98,7 @@ export function Home({ data, me, otherId, names, colors, onAdd, onOpen, goKhata,
   return (
     <div className="screen">
       <section className="hero">
-        <Tarazu meName="Aap" otherName={other} meColor={colors[me]} otherColor={colors[otherId]} tilt={tilt} />
+        <Tarazu meName={t_("Aap")} otherName={other} meColor={colors[me]} otherColor={colors[otherId]} tilt={tilt} />
         <p className="hero-line">{sentence}</p>
         <AnimatePresence mode="popLayout">
           <motion.p key={balance.amount + (balance.from || '')} className={'hero-amt' + (owedToMe ? ' in' : iOwe ? ' out' : '')}
@@ -107,21 +108,21 @@ export function Home({ data, me, otherId, names, colors, onAdd, onOpen, goKhata,
           </motion.p>
         </AnimatePresence>
         <div className="hero-actions">
-          <motion.button whileTap={{ scale: 0.96 }} className="btn light" onClick={() => onAdd('expense')}><Plus size={18} /> Kharcha likho</motion.button>
-          <motion.button whileTap={{ scale: 0.96 }} className="btn outline-light" onClick={() => onAdd('payment')}><ArrowUpRight size={18} /> Paise bheje</motion.button>
+          <motion.button whileTap={{ scale: 0.96 }} className="btn light" onClick={() => onAdd('expense')}><Plus size={18} />{' '}{t_("Kharcha likho")}</motion.button>
+          <motion.button whileTap={{ scale: 0.96 }} className="btn outline-light" onClick={() => onAdd('payment')}><ArrowUpRight size={18} />{' '}{t_("Paise bheje")}</motion.button>
         </div>
-        {iOwe && <button className="hero-link" onClick={() => onAdd('payment', { clear: true })}>Poora {rs(balance.amount)} ek saath clear karo</button>}
-        {owedToMe && <button className="hero-link" onClick={wa}><MessageCircle size={15} /> WhatsApp par {other} ko yaad dilao</button>}
+        {iOwe && <button className="hero-link" onClick={() => onAdd('payment', { clear: true })}>{t_("Poora {0} ek saath clear karo", rs(balance.amount))}</button>}
+        {owedToMe && <button className="hero-link" onClick={wa}><MessageCircle size={15} />{' '}{t_("WhatsApp par")}{' '}{other}{' '}{t_("ko yaad dilao")}</button>}
       </section>
 
       {entries.filter((e) => e.type !== 'expense' && e.to === me && !e.confirmedAt).slice(0, 3).map((e) => (
         <motion.div key={e._id} className="confirm-card" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
           <div>
-            <strong>{other} ne {rs(e.amount)} {e.type === 'loan' ? 'qarz diya' : 'bheje'}</strong>
-            <span>{e.note ? `${e.note}, ` : ''}{dayLabel(e.date)}. Mil gaye?</span>
+            <strong>{e.type === 'loan' ? t_("{0} ne {1} qarz diya", other, rs(e.amount)) : t_("{0} ne {1} bheje", other, rs(e.amount))}</strong>
+            <span>{e.note ? `${e.note}, ` : ''}{dayLabel(e.date)}{t_(". Mil gaye?")}</span>
           </div>
-          <button className="btn small ok" onClick={() => onConfirm(e)}>Haan, mil gaye</button>
-          <button className="btn small ghost-s" onClick={() => onOpen(e)}>Dekho</button>
+          <button className="btn small ok" onClick={() => onConfirm(e)}>{t_("Haan, mil gaye")}</button>
+          <button className="btn small ghost-s" onClick={() => onOpen(e)}>{t_("Dekho")}</button>
         </motion.div>
       ))}
 
@@ -129,11 +130,11 @@ export function Home({ data, me, otherId, names, colors, onAdd, onOpen, goKhata,
         <motion.div className="install-card" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
           <Smartphone size={22} />
           <div>
-            <strong>Phone par app ki tarah lagao</strong>
-            <span>Home screen se ek tap mein khulega</span>
+            <strong>{t_("Phone par app ki tarah lagao")}</strong>
+            <span>{t_("Home screen se ek tap mein khulega")}</span>
           </div>
-          <button className="btn small" onClick={onInstall}>Lagao</button>
-          <button className="icon-btn" aria-label="Chhupao" onClick={onDismissInstall}><X size={16} /></button>
+          <button className="btn small" onClick={onInstall}>{t_("Lagao")}</button>
+          <button className="icon-btn" aria-label={t_("Chhupao")} onClick={onDismissInstall}><X size={16} /></button>
         </motion.div>
       )}
 
@@ -141,42 +142,42 @@ export function Home({ data, me, otherId, names, colors, onAdd, onOpen, goKhata,
         <motion.div className="install-card notify" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
           <Bell size={22} />
           <div>
-            <strong>Notifications on karo</strong>
-            <span>{other} kuch likhe to foran pata chale</span>
+            <strong>{t_("Notifications on karo")}</strong>
+            <span>{t_("{0} kuch likhe to foran pata chale", other)}</span>
           </div>
-          <button className="btn small" onClick={onNotify}>On karo</button>
-          <button className="icon-btn" aria-label="Chhupao" onClick={() => { setNotifyHidden(true); LS.set('khata.notifyHidden', true); }}><X size={16} /></button>
+          <button className="btn small" onClick={onNotify}>{t_("On karo")}</button>
+          <button className="icon-btn" aria-label={t_("Chhupao")} onClick={() => { setNotifyHidden(true); LS.set('khata.notifyHidden', true); }}><X size={16} /></button>
         </motion.div>
       )}
 
       <section className="month-panel">
         <header>
           <h2>{monthName(stats.month)}</h2>
-          <span>{stats.count} kharche</span>
+          <span>{t_("{0} kharche", stats.count)}</span>
         </header>
         <div className="paid-bar" aria-hidden="true">
           <motion.span style={{ background: colors[me] }} initial={{ width: '50%' }} animate={{ width: myPct + '%' }} transition={{ type: 'spring', stiffness: 80, damping: 18 }} />
           <span style={{ background: colors[otherId], flex: 1 }} />
         </div>
         <div className="paid-legend stack">
-          <span><i style={{ background: colors[me] }} />Aap ne {other} ke liye diye <b>{rs(a)}</b></span>
-          <span><i style={{ background: colors[otherId] }} />{other} ne aap ke liye diye <b>{rs(b)}</b></span>
+          <span><i style={{ background: colors[me] }} />{t_("Aap ne")}{' '}{other}{' '}{t_("ke liye diye")}{' '}<b>{rs(a)}</b></span>
+          <span><i style={{ background: colors[otherId] }} />{other}{' '}{t_("ne aap ke liye diye")}{' '}<b>{rs(b)}</b></span>
         </div>
       </section>
 
       <section className="list-block">
         <header className="block-head">
-          <h2>Taaza len-den</h2>
-          {entries.length > 0 && <button className="text-btn" onClick={goKhata}>Poora khata <ChevronRight size={16} /></button>}
+          <h2>{t_("Taaza len-den")}</h2>
+          {entries.length > 0 && <button className="text-btn" onClick={goKhata}>{t_("Poora khata")}{' '}<ChevronRight size={16} /></button>}
         </header>
         {entries.length === 0 ? (
           <div className="empty">
-            <p>Abhi koi entry nahi. Pehla kharcha likho, hisaab khud banta jayega.</p>
-            <button className="btn primary" onClick={() => onAdd('expense')}><Plus size={18} /> Pehla kharcha likho</button>
+            <p>{t_("Abhi koi entry nahi. Pehla kharcha likho, hisaab khud banta jayega.")}</p>
+            <button className="btn primary" onClick={() => onAdd('expense')}><Plus size={18} />{' '}{t_("Pehla kharcha likho")}</button>
           </div>
         ) : (
           <div className="entries">
-            {entries.slice(0, 6).map((e, i) => <EntryRow key={e._id} e={e} me={me} index={i} names={names} colors={colors} onOpen={onOpen} />)}
+            {entries.slice(0, 6).map((e, i) => <EntryRow key={e._id} e={e} me={me} index={i} names={names} colors={colors} onOpen={onOpen} isNew={newKeys?.has(String(e.clientId || e._id))} />)}
           </div>
         )}
       </section>
@@ -185,7 +186,7 @@ export function Home({ data, me, otherId, names, colors, onAdd, onOpen, goKhata,
 }
 
 /* ---------------- Khata ---------------- */
-export function Khata({ data, me, otherId, names, colors, onOpen, month, setMonth }) {
+export function Khata({ data, me, otherId, names, colors, newKeys, onOpen, month, setMonth }) {
   const [filter, setFilter] = useState('all');
   const [q, setQ] = useState('');
   const query = q.trim().toLowerCase();
@@ -199,12 +200,12 @@ export function Khata({ data, me, otherId, names, colors, onOpen, month, setMont
   const months = useMemo(() => [...new Set([thisMonth(), ...data.months])].sort().reverse(), [data.months]);
   const other = names[otherId];
   const FILTERS = [
-    { id: 'all', label: 'Sab' },
-    { id: 'baqi', label: 'Baqi wale' },
-    { id: 'theirs', label: `${other} ne diye` },
-    { id: 'mine', label: 'Main ne diye' },
-    { id: 'payment', label: 'Payments' },
-    { id: 'loan', label: 'Qarz' },
+    { id: 'all', label: t_("Sab") },
+    { id: 'baqi', label: t_("Baqi wale") },
+    { id: 'theirs', label: t_("{0} ne diye", other) },
+    { id: 'mine', label: t_("Main ne diye") },
+    { id: 'payment', label: t_("Payments") },
+    { id: 'loan', label: t_("Qarz") },
   ];
 
   const list = data.entries.filter(visible(me)).filter(matches).filter((e) => {
@@ -225,41 +226,41 @@ export function Khata({ data, me, otherId, names, colors, onOpen, month, setMont
   return (
     <div className="screen">
       <header className="page-head">
-        <h1>Khata</h1>
-        <p>Aap aur {other} ka len-den, aur kya clear ho chuka hai</p>
+        <h1>{t_("Khata")}</h1>
+        <p>{t_("Aap aur")}{' '}{other}{' '}{t_("ka len-den, aur kya clear ho chuka hai")}</p>
       </header>
 
       <label className="search">
         <Search size={19} className="s-icon" />
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Dhoondo: petrol, pizza, 850..." aria-label="Dhoondo" enterKeyHint="search" />
-        {q && <button className="icon-btn s-clear" onClick={() => setQ('')} aria-label="Saaf karo"><X size={17} /></button>}
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t_("Dhoondo: petrol, pizza, 850...")} aria-label={t_("Dhoondo")} enterKeyHint="search" />
+        {q && <button className="icon-btn s-clear" onClick={() => setQ('')} aria-label={t_("Saaf karo")}><X size={17} /></button>}
       </label>
-      {query && <p className="search-note">{list.length} {list.length === 1 ? 'entry' : 'entries'} mili, saare mahinon mein</p>}
+      {query && <p className="search-note">{list.length} {list.length === 1 ? 'entry' : 'entries'}{' '}{t_("mili, saare mahinon mein")}</p>}
 
-      {!query && <div className="scroller months" role="tablist" aria-label="Mahina">
+      {!query && <div className="scroller months" role="tablist" aria-label={t_("Mahina")}>
         {[...months, 'all'].map((m) => (
           <button key={m} role="tab" aria-selected={month === m} className={'chip' + (month === m ? ' on' : '')} onClick={() => setMonth(m)}>
-            {m === 'all' ? 'Shuru se' : monthShort(m)}
+            {m === 'all' ? t_("Shuru se") : monthShort(m)}
           </button>
         ))}
       </div>}
-      <div className="scroller" role="tablist" aria-label="Filter">
+      <div className="scroller" role="tablist" aria-label={t_("Filter")}>
         {FILTERS.map((f) => (
           <button key={f.id} role="tab" aria-selected={filter === f.id} className={'chip ghost' + (filter === f.id ? ' on' : '')} onClick={() => setFilter(f.id)}>{f.label}</button>
         ))}
       </div>
 
       {filter === 'baqi' && list.length > 0 && (
-        <p className="baqi-note">In mein kul {rs(baqiSum)} baqi hain. Agli payment sab se purane se clear karegi.</p>
+        <p className="baqi-note">{t_("In mein kul")}{' '}{rs(baqiSum)}{' '}{t_("baqi hain. Agli payment sab se purane se clear karegi.")}</p>
       )}
 
       {groups.length === 0 ? (
-        <div className="empty"><p>{filter === 'baqi' ? 'Kuch baqi nahi. Sab clear hai.' : 'Yahan abhi koi entry nahi.'}</p></div>
+        <div className="empty"><p>{filter === 'baqi' ? t_("Kuch baqi nahi. Sab clear hai.") : t_("Yahan abhi koi entry nahi.")}</p></div>
       ) : groups.map((g) => (
         <section key={g.day} className="day-group">
           <h3>{dayLabel(g.day)}</h3>
           <div className="entries">
-            {g.items.map((e, i) => <EntryRow key={e._id} e={e} me={me} index={i} names={names} colors={colors} onOpen={onOpen} />)}
+            {g.items.map((e, i) => <EntryRow key={e._id} e={e} me={me} index={i} names={names} colors={colors} onOpen={onOpen} isNew={newKeys?.has(String(e.clientId || e._id))} />)}
           </div>
         </section>
       ))}
@@ -291,7 +292,7 @@ export function Mahina({ data, me, otherId, names, colors, setMonth }) {
     <div className="screen">
       <header className="page-head">
         <h1>{monthName(s.month)}</h1>
-        <p>Is mahine aap aur {other} ka len-den</p>
+        <p>{t_("Is mahine aap aur")}{' '}{other}{' '}{t_("ka len-den")}</p>
       </header>
       <div className="scroller months">
         {months.map((mm) => (
@@ -300,37 +301,37 @@ export function Mahina({ data, me, otherId, names, colors, setMonth }) {
       </div>
 
       <section className="panel">
-        <h2>Kis ne kis ke liye kitna</h2>
+        <h2>{t_("Kis ne kis ke liye kitna")}</h2>
         <div className="compare">
           <div className="compare-col" style={{ '--c': colors[me] }}>
-            <span className="compare-name">Aap</span>
+            <span className="compare-name">{t_("Aap")}</span>
             <dl>
-              <div><dt>{other} ke liye diye</dt><dd>{rs(s.forOther[me])}</dd></div>
-              <div><dt>{other} ko bheje</dt><dd>{rs(s.sent[me])}</dd></div>
-              {s.lent[me] > 0 && <div><dt>{other} ko qarz diya</dt><dd>{rs(s.lent[me])}</dd></div>}
+              <div><dt>{other}{' '}{t_("ke liye diye")}</dt><dd>{rs(s.forOther[me])}</dd></div>
+              <div><dt>{other}{' '}{t_("ko bheje")}</dt><dd>{rs(s.sent[me])}</dd></div>
+              {s.lent[me] > 0 && <div><dt>{other}{' '}{t_("ko qarz diya")}</dt><dd>{rs(s.lent[me])}</dd></div>}
             </dl>
           </div>
           <div className="compare-col" style={{ '--c': colors[otherId] }}>
             <span className="compare-name">{other}</span>
             <dl>
-              <div><dt>Aap ke liye diye</dt><dd>{rs(s.forOther[otherId])}</dd></div>
-              <div><dt>Aap ko bheje</dt><dd>{rs(s.sent[otherId])}</dd></div>
-              {s.lent[otherId] > 0 && <div><dt>Aap ko qarz diya</dt><dd>{rs(s.lent[otherId])}</dd></div>}
+              <div><dt>{t_("Aap ke liye diye")}</dt><dd>{rs(s.forOther[otherId])}</dd></div>
+              <div><dt>{t_("Aap ko bheje")}</dt><dd>{rs(s.sent[otherId])}</dd></div>
+              {s.lent[otherId] > 0 && <div><dt>{t_("Aap ko qarz diya")}</dt><dd>{rs(s.lent[otherId])}</dd></div>}
             </dl>
           </div>
         </div>
         <p className="month-net">
-          {Math.abs(net) < 1 ? 'Is mahine dono ne barabar kiya.'
-            : net > 0 ? `Is mahine aap ne ${other} ke liye ${rs(net)} zyada kiya.`
-            : `Is mahine ${other} ne aap ke liye ${rs(-net)} zyada kiya.`}
+          {Math.abs(net) < 1 ? t_("Is mahine dono ne barabar kiya.")
+            : net > 0 ? t_("Is mahine aap ne {0} ke liye {1} zyada kiya.", other, rs(net))
+            : t_("Is mahine {0} ne aap ke liye {1} zyada kiya.", other, rs(-net))}
         </p>
       </section>
 
       <section className="panel">
-        <h2>Roz ka len-den</h2>
-        {s.total === 0 ? <p className="muted">Is mahine abhi koi kharcha nahi.</p> : (
+        <h2>{t_("Roz ka len-den")}</h2>
+        {s.total === 0 ? <p className="muted">{t_("Is mahine abhi koi kharcha nahi.")}</p> : (
           <>
-            <div className="day-chart" role="img" aria-label="Roz ka len-den chart">
+            <div className="day-chart" role="img" aria-label={t_("Roz ka len-den chart")}>
               {days.map((d, i) => (
                 <motion.span key={d.d} className={d.v ? 'has' : ''} title={`${shortDay(d.d)}: ${rs(d.v)}`}
                   initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ delay: i * 0.012, type: 'spring', stiffness: 200, damping: 22 }}
@@ -338,14 +339,14 @@ export function Mahina({ data, me, otherId, names, colors, setMonth }) {
               ))}
             </div>
             <div className="chart-axis"><span>1</span><span>{Math.ceil(daysIn / 2)}</span><span>{daysIn}</span></div>
-            <p className="muted">Sab se zyada {shortDay(topDay.d)} ko, {rs(topDay.v)}.</p>
+            <p className="muted">{t_("Sab se zyada")}{' '}{t_("{0} ko, {1}.", shortDay(topDay.d), rs(topDay.v))}</p>
           </>
         )}
       </section>
 
       {cats.length > 0 && (
         <section className="panel">
-          <h2>Kis cheez par</h2>
+          <h2>{t_("Kis cheez par")}</h2>
           <div className="cats">
             {cats.map(([id, v]) => {
               const c = catOf(id); const Icon = c.icon;
@@ -371,21 +372,21 @@ export function InstallGuide({ prompt, onPrompt }) {
   const iPhone = ios();
   const steps = iPhone
     ? [
-        { icon: Share, t: 'Neeche Share button dabao', s: 'Safari mein, dabba jis se teer upar ja raha hai' },
-        { icon: SquarePlus, t: '"Add to Home Screen" chuno', s: 'List thori neeche scroll karo' },
-        { icon: Download, t: 'Upar "Add" dabao', s: 'Bas. Ab app Home Screen se khulegi' },
+        { icon: Share, t: t_("Neeche Share button dabao"), s: t_("Safari mein, dabba jis se teer upar ja raha hai") },
+        { icon: SquarePlus, t: t_("\"Add to Home Screen\" chuno"), s: t_("List thori neeche scroll karo") },
+        { icon: Download, t: t_("Upar \"Add\" dabao"), s: t_("Bas. Ab app Home Screen se khulegi") },
       ]
     : [
-        { icon: EllipsisVertical, t: 'Upar 3 dots dabao', s: 'Chrome mein, daayein kone mein' },
-        { icon: Download, t: '"Install app" ya "Add to Home screen"', s: 'Phir "Install" dabao' },
+        { icon: EllipsisVertical, t: t_("Upar 3 dots dabao"), s: t_("Chrome mein, daayein kone mein") },
+        { icon: Download, t: t_("\"Install app\" ya \"Add to Home screen\""), s: t_("Phir \"Install\" dabao") },
       ];
   return (
     <div className="guide">
       {prompt && (
-        <button className="btn primary wide big" onClick={onPrompt}><Download size={19} /> Ek tap mein install karo</button>
+        <button className="btn primary wide big" onClick={onPrompt}><Download size={19} />{' '}{t_("Ek tap mein install karo")}</button>
       )}
-      {iPhone && <p className="guide-note">iPhone par Apple seedha install button nahi deta, is liye sirf 3 qadam:</p>}
-      {!iPhone && prompt && <p className="guide-note">Button kaam na kare to ye tareeqa:</p>}
+      {iPhone && <p className="guide-note">{t_("iPhone par Apple seedha install button nahi deta, is liye sirf 3 qadam:")}</p>}
+      {!iPhone && prompt && <p className="guide-note">{t_("Button kaam na kare to ye tareeqa:")}</p>}
       <ol className="steps">
         {steps.map((st, i) => (
           <li key={i}>
@@ -394,7 +395,7 @@ export function InstallGuide({ prompt, onPrompt }) {
           </li>
         ))}
       </ol>
-      {iPhone && <div className="ios-arrow" aria-hidden="true"><span>Share button yahan neeche hai</span><i /></div>}
+      {iPhone && <div className="ios-arrow" aria-hidden="true"><span>{t_("Share button yahan neeche hai")}</span><i /></div>}
     </div>
   );
 }

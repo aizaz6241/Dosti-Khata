@@ -1,4 +1,5 @@
 // Chhota calculator: + − × ÷, aur jawab ek tap mein raqam ke dabbe mein
+import { t_ } from '../i18n.js';
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Delete, ArrowDownToLine } from 'lucide-react';
@@ -59,13 +60,13 @@ export default function Calculator({ onUse, initial = '' }) {
       <div className="calc-keys">
         {KEYS.map((k) => (
           <motion.button type="button" key={k} whileTap={{ scale: 0.9 }} className={'ck' + (OPS[k] ? ' op' : '') + (k === 'del' ? ' del' : '')}
-            onClick={() => press(k)} aria-label={k === 'del' ? 'Mitao' : k}>
+            onClick={() => press(k)} aria-label={k === 'del' ? t_("Mitao") : k}>
             {k === 'del' ? <Delete size={20} /> : k}
           </motion.button>
         ))}
         <button type="button" className="ck clear" onClick={() => setExpr('')}>C</button>
         <button type="button" className="ck use" disabled={!(result > 0)} onClick={() => onUse(result)}>
-          <ArrowDownToLine size={18} /> {result > 0 ? `Rs ${num(result)} raqam mein daalo` : 'Hisaab karo'}
+          <ArrowDownToLine size={18} /> {result > 0 ? t_("Rs {0} raqam mein daalo", num(result)) : t_("Hisaab karo")}
         </button>
       </div>
     </div>

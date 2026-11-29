@@ -3,7 +3,10 @@ import { createRoot } from 'react-dom/client';
 import { MotionConfig } from 'framer-motion';
 import '@fontsource-variable/bricolage-grotesque';
 import '@fontsource-variable/figtree';
+import '@fontsource/noto-naskh-arabic/arabic-400.css';
+import '@fontsource/noto-naskh-arabic/arabic-700.css';
 import './styles.css';
+import './dark.css';
 import App from './App';
 
 createRoot(document.getElementById('root')).render(

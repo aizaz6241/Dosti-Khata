@@ -13,7 +13,7 @@ const files = [];
 })(dist);
 // Sirf woh jo app khulne ke liye zaroori. jsPDF ke kabhi na chalne wale hisse (html2canvas, canvg=index.es, dompurify),
 // jsPDF khud (Mera mode mein warm() se aata hai), QR (net ke baghair bekaar), og.jpg aur vietnamese font: pehli dafa chalne par khud cache.
-const SKIP = [/^\/screenshots\//, /^\/og\.jpg$/, /^\/assets\/(html2canvas|purify\.es|index\.es|jspdf|qr-scanner|browser)[-.]/, /vietnamese/];
+const SKIP = [/^\/screenshots\//, /^\/og\.jpg$/, /^\/assets\/(html2canvas|purify\.es|index\.es|jspdf|qr-scanner|browser)[-.]/, /vietnamese/, /noto-naskh/, /^\/assets\/(en|ur)-[\w-]+\.js$/];
 const list = ['/', ...files.filter((f) => f !== '/sw.js' && f !== '/index.html' && !SKIP.some((re) => re.test(f)))];
 const hash = crypto.createHash('sha1').update(list.join('|') + fs.readFileSync(path.join(dist, 'index.html'))).digest('hex').slice(0, 10);
 const swPath = path.join(dist, 'sw.js');

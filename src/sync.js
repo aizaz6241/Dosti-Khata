@@ -2,6 +2,7 @@
 // - Server ki entries phone par save (localStorage)
 // - Har nayi entry/tabdeeli pehle phone ki "line" (queue, IndexedDB) mein, phir net ho to server par
 // - Net wapas aaye, app khule, ya doosra banda kuch likhe (real-time) to sab khud sync
+import { t_ } from './i18n.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { get as idbGet, set as idbSet } from 'idb-keyval';
 import { api, LS } from './lib';
@@ -19,7 +20,7 @@ async function getFresh(path, tag) {
   if (res.status === 304) return { same: true };
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(data.error || 'Internet check karein, phir dobara koshish karein.');
+    const err = new Error(data.error || t_("Internet check karein, phir dobara koshish karein."));
     err.status = res.status; err.data = data;
     throw err;
   }

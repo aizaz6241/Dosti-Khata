@@ -1,3 +1,4 @@
+import { t_ } from '../i18n.js';
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 
@@ -6,9 +7,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 export default function SyncDot({ online, live, pending, syncing }) {
   const [tip, setTip] = useState(false);
   const state = !online ? 'off' : pending > 0 || syncing || !live ? 'warn' : 'ok';
-  const text = state === 'ok' ? 'Sab sync hai. Har tabdeeli foran dono phones par.'
-    : state === 'off' ? (pending ? `Offline. ${pending} ${pending === 1 ? 'entry' : 'entries'} phone mein mehfooz, net aate hi khud sync hongi.` : 'Offline. Net aate hi khud sync ho jayega.')
-    : pending ? `${pending} ${pending === 1 ? 'entry' : 'entries'} sync ho rahi hain...` : 'Server se rabta ban raha hai...';
+  const text = state === 'ok' ? t_("Sab sync hai. Har tabdeeli foran dono phones par.")
+    : state === 'off' ? (pending ? t_("Offline. {0} {1} phone mein mehfooz, net aate hi khud sync hongi.", pending, pending === 1 ? 'entry' : 'entries') : t_("Offline. Net aate hi khud sync ho jayega."))
+    : pending ? t_("{0} {1} sync ho rahi hain...", pending, pending === 1 ? 'entry' : 'entries') : t_("Server se rabta ban raha hai...");
   return (
     <div className="syncdot-wrap">
       <button className={'syncdot ' + state} onClick={() => { setTip(true); setTimeout(() => setTip(false), 3200); }} aria-label={text}>

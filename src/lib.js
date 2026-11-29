@@ -1,3 +1,4 @@
+import { t_ } from './i18n.js';
 import { useEffect, useState } from 'react';
 import { Utensils, Coffee, ShoppingBasket, Fuel, Car, Receipt, Shirt, CircleDot, ArrowLeftRight, PartyPopper, Pill, Ticket, HandCoins, House, Scissors } from 'lucide-react';
 
@@ -19,7 +20,7 @@ export async function api(path, { method = 'GET', body } = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(data.error || 'Internet check karein, phir dobara koshish karein.');
+    const err = new Error(data.error || t_("Internet check karein, phir dobara koshish karein."));
     err.status = res.status;
     err.data = data;
     throw err;
@@ -27,7 +28,7 @@ export async function api(path, { method = 'GET', body } = {}) {
   return data;
 }
 
-export const rs = (n) => 'Rs ' + Math.round(Number(n) || 0).toLocaleString('en-PK');
+export const rs = (n) => t_("Rs ") + Math.round(Number(n) || 0).toLocaleString('en-PK');
 export const num = (n) => Math.round(Number(n) || 0).toLocaleString('en-PK');
 
 export const today = () => {
@@ -47,9 +48,9 @@ export const timeLabel = (e) => {
   return `${h}:${String(m).padStart(2, '0')} ${ap}`;
 };
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTHS = [t_("January"), t_("February"), t_("March"), t_("April"), t_("May"), t_("June"), t_("July"), t_("August"), t_("September"), t_("October"), t_("November"), t_("December")];
 const SHORT = MONTHS.map((m) => m.slice(0, 3));
-const DAYS = ['Itwaar', 'Peer', 'Mangal', 'Budh', 'Jumeraat', 'Juma', 'Hafta'];
+const DAYS = [t_("Itwaar"), t_("Peer"), t_("Mangal"), t_("Budh"), t_("Jumeraat"), t_("Juma"), t_("Hafta")];
 
 export const monthName = (key) => {
   const [y, m] = key.split('-').map(Number);
@@ -62,8 +63,8 @@ export const monthShort = (key) => {
 export const dayLabel = (day) => {
   const t = today();
   const y = new Date(Date.parse(t) - 86400000).toISOString().slice(0, 10);
-  if (day === t) return 'Aaj';
-  if (day === y) return 'Kal';
+  if (day === t) return t_("Aaj");
+  if (day === y) return t_("Kal");
   const d = new Date(day + 'T00:00:00');
   return `${d.getDate()} ${SHORT[d.getMonth()]}, ${DAYS[d.getDay()]}`;
 };
@@ -73,21 +74,21 @@ export const shortDay = (day) => {
 };
 
 export const CATEGORIES = [
-  { id: 'khana', label: 'Khana', icon: Utensils },
-  { id: 'chai', label: 'Chai', icon: Coffee },
-  { id: 'sauda', label: 'Sabzi / sauda', icon: ShoppingBasket },
-  { id: 'program', label: 'Program', icon: PartyPopper },
-  { id: 'petrol', label: 'Petrol', icon: Fuel },
-  { id: 'kiraya', label: 'Safar', icon: Car },
-  { id: 'ghar', label: 'Ghar / kamra', icon: House },
-  { id: 'bill', label: 'Bill', icon: Receipt },
-  { id: 'salon', label: 'Baal / salon', icon: Scissors },
-  { id: 'kapray', label: 'Kapray', icon: Shirt },
-  { id: 'dawai', label: 'Dawai', icon: Pill },
-  { id: 'ticket', label: 'Ticket', icon: Ticket },
-  { id: 'other', label: 'Kuch aur', icon: CircleDot },
+  { id: 'khana', label: t_("Khana"), icon: Utensils },
+  { id: 'chai', label: t_("Chai"), icon: Coffee },
+  { id: 'sauda', label: t_("Sabzi / sauda"), icon: ShoppingBasket },
+  { id: 'program', label: t_("Program"), icon: PartyPopper },
+  { id: 'petrol', label: t_("Petrol"), icon: Fuel },
+  { id: 'kiraya', label: t_("Safar"), icon: Car },
+  { id: 'ghar', label: t_("Ghar / kamra"), icon: House },
+  { id: 'bill', label: t_("Bill"), icon: Receipt },
+  { id: 'salon', label: t_("Baal / salon"), icon: Scissors },
+  { id: 'kapray', label: t_("Kapray"), icon: Shirt },
+  { id: 'dawai', label: t_("Dawai"), icon: Pill },
+  { id: 'ticket', label: t_("Ticket"), icon: Ticket },
+  { id: 'other', label: t_("Kuch aur"), icon: CircleDot },
 ];
-const SPECIAL = { payment: { id: 'payment', label: 'Payment', icon: ArrowLeftRight }, loan: { id: 'loan', label: 'Qarz', icon: HandCoins } };
+const SPECIAL = { payment: { id: 'payment', label: t_("Payment"), icon: ArrowLeftRight }, loan: { id: 'loan', label: t_("Qarz"), icon: HandCoins } };
 export const catOf = (id) => CATEGORIES.find((c) => c.id === id) || SPECIAL[id] || CATEGORIES.at(-1);
 
 export const haptic = (ms = 8) => { try { navigator.vibrate?.(ms); } catch {} };
@@ -108,7 +109,7 @@ export function compressImage(file, max = 1400, quality = 0.75) {
       URL.revokeObjectURL(url);
       resolve(c.toDataURL('image/jpeg', quality));
     };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Ye image khul nahi saki.')); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(t_("Ye image khul nahi saki."))); };
     img.src = url;
   });
 }
@@ -139,7 +140,7 @@ export function view(e, me, names) {
     return {
       mine,
       amount: e.amount,
-      line: mine ? `Aap ne ${other} ko qarz diya` : `${other} ne aap ko qarz diya`,
+      line: mine ? t_("Aap ne {0} ko qarz diya", other) : t_("{0} ne aap ko qarz diya", other),
     };
   }
   if (e.type === 'payment') {
@@ -147,15 +148,15 @@ export function view(e, me, names) {
     return {
       mine,
       amount: e.amount,
-      line: mine ? `Aap ne ${other} ko bheje` : `${other} ne aap ko bheje`,
+      line: mine ? t_("Aap ne {0} ko bheje", other) : t_("{0} ne aap ko bheje", other),
     };
   }
   const mine = e.paidBy === me;
-  if (e.calc.owed <= 0) return { mine, amount: e.amount, line: 'Aap ka apna kharcha', personal: true };
+  if (e.calc.owed <= 0) return { mine, amount: e.amount, line: t_("Aap ka apna kharcha"), personal: true };
   return {
     mine,
     amount: e.calc.owed,
-    line: mine ? `Aap ne ${other} ke liye diye` : `${other} ne aap ke liye diye`,
+    line: mine ? t_("Aap ne {0} ke liye diye", other) : t_("{0} ne aap ke liye diye", other),
   };
 }
 // Apna (sirf ek ka) kharcha sirf usi ko dikhe jis ne kiya

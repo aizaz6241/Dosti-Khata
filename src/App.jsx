@@ -1,8 +1,8 @@
 import { t_ } from './i18n.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Home as HomeIcon, BookOpen, BarChart3, Plus, Receipt, ArrowUpRight, LogOut, Trash2, KeyRound, Smartphone, HandCoins, Bell, BellOff, RefreshCw, History, Mic, ArrowDownLeft, ArrowLeftRight, CalendarDays, Landmark, Users, Undo2, Grip, ListOrdered, FileDown, Target, Coins, UserRound, ShieldCheck, Link2, Download, AtSign, Pencil, Lock as LockIcon, LockOpen, CloudUpload, BadgeCheck, ChevronLeft, ChevronRight, UserPlus, Sparkles } from 'lucide-react';
-import { api, LS, thisMonth, haptic, nowTime, today } from './lib';
+import { Home as HomeIcon, BookOpen, BarChart3, Plus, Receipt, ArrowUpRight, LogOut, Trash2, KeyRound, Smartphone, HandCoins, Bell, BellOff, RefreshCw, History, Mic, ArrowDownLeft, ArrowLeftRight, CalendarDays, Landmark, Users, Undo2, Grip, ListOrdered, FileDown, Target, Coins, UserRound, ShieldCheck, Link2, Download, AtSign, Pencil, Lock as LockIcon, LockOpen, CloudUpload, BadgeCheck, ChevronLeft, ChevronRight, UserPlus, Sparkles, Pin } from 'lucide-react';
+import { api, LS, thisMonth, haptic, nowTime, today, rs } from './lib';
 import { computeLedger, monthStats } from '../server/ledger.js';
 import { useKhata, applyQueue, applyMine, newId } from './sync';
 import { accountBalances, peopleLedger, netWorth, monthReport, toPKR, idOf, sharedSpend, khataFlows, effectiveRates, flowOf, rangeReport } from '../server/money.js';
@@ -624,7 +624,19 @@ export default function App() {
   };
   const pickRange = (value, onApply) => setSheet({ kind: 'range', value, onApply });
   const P = mera.mine.prefs || {};
-  const prefsBase = { rates: P.rates || {}, manual: P.manual || [], budget: Number(P.budget) || 0, customCats: P.customCats || [], catBudgets: P.catBudgets || {}, saveGoal: Number(P.saveGoal) || 0, efMonths: Number(P.efMonths) || 6, warnAt: Number(P.warnAt) || 80, starters: !!P.starters, pins: P.pins || [] };
+  const prefsBase = { rates: P.rates || {}, manual: P.manual || [], budget: Number(P.budget) || 0, customCats: P.customCats || [], catBudgets: P.catBudgets || {}, saveGoal: Number(P.saveGoal) || 0, efMonths: Number(P.efMonths) || 6, warnAt: Number(P.warnAt) || 80, starters: !!P.starters, pins: P.pins || [], hiddenK: P.hiddenK || [] };
+  // Hataye hue khate: list se gayab, magar dost ne kuch naya likha to khud wapas aa jate hain (WhatsApp ki tarah)
+  const hiddenAt = Object.fromEntries(prefsBase.hiddenK.map((h) => [h.id, h.at]));
+  const isHidden = (k) => !!hiddenAt[k.id] && String(k.last || '') <= hiddenAt[k.id];
+  const visibleKhatas = khataList.filter((k) => !isHidden(k));
+  const hiddenKhatas = khataList.filter(isHidden);
+  const hideKhata = (k) => {
+    if (Math.abs(k.lene) > 0.5 || Math.abs(k.dene) > 0.5) { say(t_("Pehle hisaab barabar karo, phir khata hatao")); return; }
+    sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...prefsBase, pins: prefsBase.pins.filter((x) => x !== k.id), hiddenK: [...prefsBase.hiddenK.filter((h) => h.id !== k.id), { id: k.id, at: new Date().toISOString() }] } });
+    if (activeK === k.id) setActiveK(null);
+    setSheet(null); haptic(15); say(t_("Khata hata diya"));
+  };
+  const unhideKhata = (id) => { sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...prefsBase, hiddenK: prefsBase.hiddenK.filter((h) => h.id !== id) } }); haptic(10); say(t_("Khata wapas list mein")); };
   const togglePin = (id) => { const on = prefsBase.pins.includes(id); sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...prefsBase, pins: on ? prefsBase.pins.filter((x) => x !== id) : [id, ...prefsBase.pins] } }); haptic(10); say(on ? t_("Pin hata diya") : t_("Khata upar pin ho gaya")); };
   const addCategory = (c) => { sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...prefsBase, customCats: [...prefsBase.customCats, c] } }); haptic(10); say(t_("\"{0}\" category ban gayi", c.label)); };
   const savePrefs = async (b, msg) => { await sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...prefsBase, ...b } }); setSheet(null); doneMsg(msg); };
@@ -670,7 +682,7 @@ export default function App() {
         <MoneyManager coach={coach} me={me} online={sync.online} onBudget={() => setTab('budget')} onAccounts={() => setTab('accounts')} />
       </div>
     ),
-    people: <MeraPeople {...mcommon} people={mera.people} dostKhate={khataList} me={me} onOpenContact={(c) => setSheet({ kind: 'contact', row: c })} onNewContact={() => setSheet({ kind: 'contact-edit' })} onOpenShared={goShared} />,
+    people: <MeraPeople {...mcommon} people={mera.people} dostKhate={visibleKhatas} me={me} onOpenContact={(c) => setSheet({ kind: 'contact', row: c })} onNewContact={() => setSheet({ kind: 'contact-edit' })} onOpenShared={goShared} />,
   };
 
   const s = sheet;
@@ -873,6 +885,21 @@ export default function App() {
   }
   if (s?.kind === 'install') { sheetTitle = t_("Phone par lagao"); sheetBody = <InstallGuide prompt={installEvt} onPrompt={install} />; }
   if (s?.kind === 'pin') { sheetTitle = t_("PIN badlo"); sheetBody = <PinForm busy={busy} onSave={changePin} />; }
+  if (s?.kind === 'kmenu') {
+    const k = s.k; const pinned = prefsBase.pins.includes(k.id);
+    const even = Math.abs(k.lene) <= 0.5 && Math.abs(k.dene) <= 0.5;
+    sheetTitle = k.name;
+    sheetBody = (
+      <div className="form kmenu">
+        <button className="set-row" onClick={() => { togglePin(k.id); setSheet(null); }}><Pin size={18} />{' '}{pinned ? t_("Pin hatao") : t_("Upar pin karo")}</button>
+        <button className="set-row" onClick={() => { setSheet(null); setActiveK(k.id); }}><BookOpen size={18} />{' '}{t_("Khata kholo")}</button>
+        <button className={'set-row danger' + (even ? '' : ' off')} onClick={() => hideKhata(k)}>
+          <Trash2 size={18} />
+          <span className="set-text">{t_("Khata hatao")}<small>{even ? t_("Sirf aap ki list se hatega. {0} ke paas rahega, aur woh kuch naya likhe to wapas aa jayega.", k.name) : t_("Abhi hisaab barabar nahi ({0}). Pehle barabar karo, phir hata sakte ho.", rs(Math.max(k.lene, k.dene)))}</small></span>
+        </button>
+      </div>
+    );
+  }
   if (s?.kind === 'delacc') {
     sheetTitle = t_("Account delete karein?");
     sheetBody = (
@@ -1117,7 +1144,7 @@ export default function App() {
               ? <GroupView k={group} rows={groupRows} me={me} newKeys={newKeys} onExpense={() => setSheet({ kind: 'gexpense' })} onPayment={(prefill) => setSheet({ kind: 'gpayment', prefill })}
                 onOpen={(e) => setSheet({ kind: 'gdetail', entry: e })} onConfirm={confirm} />
               : mode === 'dosti' && !active
-              ? <KhataList list={khataList} pins={prefsBase.pins} onPin={togglePin} me={me} requests={sync.requests} busy={busy} onOpen={setActiveK} onAdd={() => setSheet({ kind: 'addfriend' })}
+              ? <KhataList list={visibleKhatas} hidden={hiddenKhatas} onUnhide={unhideKhata} pins={prefsBase.pins} onMenu={(k) => setSheet({ kind: 'kmenu', k })} me={me} requests={sync.requests} busy={busy} onOpen={setActiveK} onAdd={() => setSheet({ kind: 'addfriend' })}
                 onAccept={(id) => reqAct(id, 'accept')} onReject={(id) => reqAct(id, 'reject')} onCancel={(id) => reqAct(id, 'cancel')} />
               : (screens[tab] || screens.home)}
           </motion.div>

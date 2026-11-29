@@ -2,7 +2,7 @@
 import { t_ } from '../i18n.js';
 import { useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { UserPlus, Check, X, Clock, Users, Search, Pin } from 'lucide-react';
+import { UserPlus, Check, X, Clock, Users, Search, Pin, EyeOff, ChevronDown, Undo2 } from 'lucide-react';
 import { rs, catOf } from '../lib';
 
 // WhatsApp jaisa waqt: aaj 3:45 PM, Kal, Peer, 12 Nov
@@ -36,7 +36,8 @@ export function colorOf(id) {
   return PALETTE[h % PALETTE.length];
 }
 
-export default function KhataList({ list: unsorted, me, requests, busy, onOpen, onAdd, onAccept, onReject, onCancel, pins = [], onPin }) {
+export default function KhataList({ list: unsorted, me, requests, busy, onOpen, onAdd, onAccept, onReject, onCancel, pins = [], onMenu, hidden = [], onUnhide }) {
+  const [showHidden, setShowHidden] = useState(false);
   const [q, setQ] = useState('');
   const ql = q.trim().toLowerCase();
   // Pin kiye hue khate sab se upar (jis tarteeb mein pin kiye), baqi taaza kaam ke hisaab se
@@ -47,11 +48,11 @@ export default function KhataList({ list: unsorted, me, requests, busy, onOpen, 
   // Dabaye rakho (WhatsApp ki tarah) to pin / unpin
   const press = useRef({ t: 0, fired: false, x: 0, y: 0 });
   const longPress = (id) => ({
-    onPointerDown: (e) => { press.current.fired = false; press.current.x = e.clientX; press.current.y = e.clientY; clearTimeout(press.current.t); press.current.t = setTimeout(() => { press.current.fired = true; onPin?.(id); }, 550); },
+    onPointerDown: (e) => { press.current.fired = false; press.current.x = e.clientX; press.current.y = e.clientY; clearTimeout(press.current.t); press.current.t = setTimeout(() => { press.current.fired = true; onMenu?.(id); }, 500); },
     onPointerMove: (e) => { if (Math.abs(e.clientX - press.current.x) + Math.abs(e.clientY - press.current.y) > 10) clearTimeout(press.current.t); },
     onPointerUp: () => clearTimeout(press.current.t),
     onPointerLeave: () => clearTimeout(press.current.t),
-    onContextMenu: (e) => { e.preventDefault(); if (!press.current.fired) { clearTimeout(press.current.t); press.current.fired = true; onPin?.(id); } },
+    onContextMenu: (e) => { e.preventDefault(); if (!press.current.fired) { clearTimeout(press.current.t); press.current.fired = true; onMenu?.(id); } },
   });
   const list = ql ? all.filter((k) => [k.name, k.other?.username, k.other?.name].some((x) => String(x || '').toLowerCase().includes(ql))) : all;
   const lene = all.reduce((s, k) => s + k.lene, 0);
@@ -109,7 +110,7 @@ export default function KhataList({ list: unsorted, me, requests, busy, onOpen, 
             const inn = net > 0, out = net < 0;
             const group = k.type === 'group';
             return (
-              <motion.button key={k.id} layout="position" className={'entry kl-row' + (k.unread > 0 ? ' unread' : '') + (k.pinned ? ' pinned' : '')} onClick={() => { if (press.current.fired) { press.current.fired = false; return; } onOpen(k.id); }} {...longPress(k.id)} whileTap={{ scale: 0.985 }}
+              <motion.button key={k.id} layout="position" className={'entry kl-row' + (k.unread > 0 ? ' unread' : '') + (k.pinned ? ' pinned' : '')} onClick={() => { if (press.current.fired) { press.current.fired = false; return; } onOpen(k.id); }} {...longPress(k)} whileTap={{ scale: 0.985 }}
                 initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.03 }}>
                 <span className={'who-av sm' + (group ? ' grp' : '')} style={{ '--c': k.color }}>{group ? <Users size={18} /> : k.name[0]}</span>
                 <span className="entry-main">
@@ -126,7 +127,24 @@ export default function KhataList({ list: unsorted, me, requests, busy, onOpen, 
               </motion.button>
             );
           })}
-          {all.length > 1 && !ql && <p className="kl-hint"><Pin size={12} />{' '}{t_("Kisi khate ko dabaye rakho to woh upar pin ho jayega")}</p>}
+          {all.length > 1 && !ql && <p className="kl-hint"><Pin size={12} />{' '}{t_("Khate ko dabaye rakho: pin karo ya hatao")}</p>}
+        </div>
+      )}
+
+      {hidden.length > 0 && !ql && (
+        <div className="kl-hidden">
+          <button className="kl-hidden-btn" onClick={() => setShowHidden((v) => !v)}><EyeOff size={15} />{' '}{t_("Hataye hue khate ({0})", hidden.length)}<ChevronDown size={15} className={showHidden ? 'up' : ''} /></button>
+          {showHidden && (
+            <div className="entries">
+              {hidden.map((k) => (
+                <div key={k.id} className="entry kl-row kl-hid">
+                  <span className={'who-av sm' + (k.type === 'group' ? ' grp' : '')} style={{ '--c': '#9AA9A3' }}>{k.type === 'group' ? <Users size={18} /> : k.name[0]}</span>
+                  <span className="entry-main"><span className="entry-title">{k.name}</span><span className="entry-sub">{t_("Barabar")}</span></span>
+                  <button className="btn ghost sm" onClick={() => onUnhide?.(k.id)}><Undo2 size={15} />{' '}{t_("Wapas lao")}</button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

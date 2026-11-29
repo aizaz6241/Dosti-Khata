@@ -93,3 +93,26 @@ test('jis naye account mein data ho woh Google nahi chhorta', async () => {
   const c = await call('/account/google', { token: g.data.token, body: { credential: cred({ sub: 'g4', email: 'z@x.com' }) } });
   assert.equal(c.status, 409);
 });
+
+test('account delete: apna data mitta, token band, Google se naya account banta', async () => {
+  const g = await call('/auth/google', { body: { credential: cred({ sub: 'del-1', email: 'del@x.com', name: 'Del Test' }) } });
+  assert.ok(g.status === 200 || g.status === 201);
+  const t = g.data.token;
+  const acc = await call('/me/accounts', { token: t, body: { clientId: 'a-del', name: 'Cash', kind: 'cash', currency: 'PKR', opening: 100 } });
+  assert.ok(acc.status < 300);
+  assert.equal((await call('/account/delete', { token: t, body: { confirm: 'nahi' } })).status, 400);
+  const d = await call('/account/delete', { token: t, body: { confirm: 'DELETE' } });
+  assert.equal(d.status, 200);
+  assert.equal((await call('/me/data', { token: t })).status, 401); // purana token band
+  const g2 = await call('/auth/google', { body: { credential: cred({ sub: 'del-1', email: 'del@x.com', name: 'Del Test' }) } });
+  assert.ok(g2.status === 200 || g2.status === 201);
+  assert.notEqual(g2.data.profile.id, g.data.profile.id); // naya, khaali account
+  const data = await call('/me/data', { token: g2.data.token });
+  assert.equal(data.data.accounts.length, 0);
+});
+
+test('purana khaas account delete nahi hota', async () => {
+  const r = await call('/login', { body: { user: 'aizaz', pin: '6241' } });
+  const d = await call('/account/delete', { token: r.data.token, body: { confirm: 'DELETE' } });
+  assert.equal(d.status, 400);
+});

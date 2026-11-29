@@ -88,6 +88,9 @@ function mongoStore(uri) {
     create: async (data) => (await M.create(fields ? pick(data, fields) : data)).toObject(),
     update: async (id, data) => M.findByIdAndUpdate(id, fields ? pick(data, fields) : data, { new: true }).lean(),
     remove: async (id) => M.findByIdAndDelete(id).lean(),
+    removeWhere: async (q) => (await M.deleteMany(q)).deletedCount || 0,
+    // Kuch fields mita do (unique index wale null nahi, poore hatane parte hain)
+    wipe: async (id, set, unset = []) => M.findByIdAndUpdate(id, { $set: set, $unset: Object.fromEntries(unset.map((k) => [k, 1])) }, { new: true }).lean(),
   });
 
   // Purani entries / log par khataId nahi tha (= Aizaz-Abdullah ka purana khata). Ek dafa likh do,
@@ -156,6 +159,16 @@ function fileRepo(file, fields, idGiven = false) {
       const row = rows.find((r) => r._id === id);
       save(rows.filter((r) => r._id !== id));
       return row || null;
+    },
+    removeWhere: async (q) => { const rows = load(); const keep = rows.filter((r) => !match(r, q)); save(keep); return rows.length - keep.length; },
+    wipe: async (id, set, unset = []) => {
+      const rows = load();
+      const i = rows.findIndex((r) => r._id === id);
+      if (i < 0) return null;
+      const row = { ...rows[i], ...set, updatedAt: new Date().toISOString() };
+      for (const k of unset) delete row[k];
+      rows[i] = row; save(rows);
+      return row;
     },
   };
 }

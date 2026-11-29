@@ -1429,3 +1429,30 @@ html[data-lang="ur"] body svg, html[data-lang="ur"] body svg * { unicode-bidi: n
 html[data-lang="ur"] input, html[data-lang="ur"] textarea { text-align: inherit; }
 html[data-lang="ur"] .hero-amt, html[data-lang="ur"] [class*="amt"] { unicode-bidi: isolate; direction: ltr; }
 html[data-lang="ur"] small, html[data-lang="ur"] .muted { line-height: 1.55; }
+
+/* Len-den: khate mein mera hissa (account se paise nahi hile) */
+.src-badge.kh { color: #0F6B55; background: #DDF3EA; }
+.share-row .entry-icon.m-share { background: #E6F4EE; color: #0F7A5E; }
+.share-row .entry-amt.share { color: var(--ink); opacity: .78; font-weight: 700; }
+.share-row .entry-side { display: grid; justify-items: end; gap: 4px; }
+.share-row .pill { font-size: 10.5px; height: 20px; padding: 0 8px; }
+.share-sum { margin: 4px 0 14px; padding: 14px 15px 12px; border-radius: 18px; background: linear-gradient(135deg, #E8F6F0, #F3F8FF); border: 1px solid #D5EBE2; }
+.share-sum .ss-top { display: flex; align-items: center; gap: 8px; color: #0F5C4A; font-weight: 700; font-size: 14px; }
+.share-sum .ss-top b { margin-left: auto; font-size: 17px; font-variant-numeric: tabular-nums; }
+.share-sum .ss-parts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 8px; font-size: 12.5px; color: var(--muted); }
+.share-sum .ss-parts b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.share-sum .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.share-sum .dot.ok { background: #3D4BC7; } .share-sum .dot.ok2 { background: #16A36E; } .share-sum .dot.due { background: #E5534B; }
+.share-sum small { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+
+/* Account delete */
+.set-row.del-acc { color: #C2362F; }
+.set-row.del-acc small { color: #C2362F; opacity: .75; }
+.del-list { margin: 0 0 6px; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; color: var(--ink); }
+.del-sheet .sheet-text.muted { font-size: 13px; color: var(--muted); }
+
+/* Pin kiye hue khate */
+.kl-row { -webkit-touch-callout: none; user-select: none; }
+.kl-row .kl-pin { color: var(--muted); margin-left: 6px; flex: none; transform: rotate(35deg); }
+.kl-row.pinned { background: linear-gradient(90deg, rgba(31, 122, 98, 0.06), transparent 60%), var(--surface); }
+.kl-hint { display: flex; align-items: center; justify-content: center; gap: 4px; margin: 10px 0 0; font-size: 11.5px; color: var(--muted); grid-column: 1 / -1; }

@@ -67,6 +67,10 @@ const extra = `
 :root[data-theme="dark"] .hero .btn.light { background: rgba(255, 255, 255, 0.94); color: #0F3D33; }
 :root[data-theme="dark"] .install-card { color: var(--pine-2); }
 :root[data-theme="dark"] .install-card.notify { background: #1E2550; color: #AEB8FF; }
+:root[data-theme="dark"] .src-badge.kh { color: #7FE0BE; background: #163A30; }
+:root[data-theme="dark"] .share-row .entry-icon.m-share { background: #163A30; color: #7FE0BE; }
+:root[data-theme="dark"] .share-sum { background: linear-gradient(135deg, #14302A, #171B27); border-color: #24443B; }
+:root[data-theme="dark"] .share-sum .ss-top { color: #7FE0BE; }
 `;
 fs.writeFileSync(new URL('../src/dark.css', import.meta.url), vars + out.join('\n') + '\n' + extra);
 console.log('dark.css:', out.length, 'rules');

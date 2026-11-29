@@ -90,6 +90,7 @@ const COLS = {
         efMonths: [3, 6, 12].includes(Number(b.efMonths)) ? Number(b.efMonths) : 6, // emergency fund: kitne mahine ka kharcha
         warnAt: [70, 80, 90].includes(Number(b.warnAt)) ? Number(b.warnAt) : 80, // budget ka kitna % hone par khabardaar
         starters: !!b.starters, // pehli dafa wale accounts ban chuke (dobara na banein)
+        pins: Array.isArray(b.pins) ? [...new Set(b.pins.filter((x) => typeof x === 'string' && x).map((x) => x.slice(0, 64)))].slice(0, 30) : [], // upar pin kiye hue khate
       };
     },
   },

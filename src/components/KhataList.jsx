@@ -1,8 +1,8 @@
 // Dosti: sab doston ke khate ek jagah. Upar kul lene/dene, phir requests, phir har dost.
 import { t_ } from '../i18n.js';
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { UserPlus, Check, X, Clock, Users, Search } from 'lucide-react';
+import { UserPlus, Check, X, Clock, Users, Search, Pin } from 'lucide-react';
 import { rs, catOf } from '../lib';
 
 // WhatsApp jaisa waqt: aaj 3:45 PM, Kal, Peer, 12 Nov
@@ -36,9 +36,23 @@ export function colorOf(id) {
   return PALETTE[h % PALETTE.length];
 }
 
-export default function KhataList({ list: all, me, requests, busy, onOpen, onAdd, onAccept, onReject, onCancel }) {
+export default function KhataList({ list: unsorted, me, requests, busy, onOpen, onAdd, onAccept, onReject, onCancel, pins = [], onPin }) {
   const [q, setQ] = useState('');
   const ql = q.trim().toLowerCase();
+  // Pin kiye hue khate sab se upar (jis tarteeb mein pin kiye), baqi taaza kaam ke hisaab se
+  const all = useMemo(() => {
+    const pi = (id) => { const i = pins.indexOf(id); return i < 0 ? Infinity : i; };
+    return [...unsorted].map((k) => ({ ...k, pinned: pins.includes(k.id) })).sort((a, b) => pi(a.id) - pi(b.id));
+  }, [unsorted, pins]);
+  // Dabaye rakho (WhatsApp ki tarah) to pin / unpin
+  const press = useRef({ t: 0, fired: false, x: 0, y: 0 });
+  const longPress = (id) => ({
+    onPointerDown: (e) => { press.current.fired = false; press.current.x = e.clientX; press.current.y = e.clientY; clearTimeout(press.current.t); press.current.t = setTimeout(() => { press.current.fired = true; onPin?.(id); }, 550); },
+    onPointerMove: (e) => { if (Math.abs(e.clientX - press.current.x) + Math.abs(e.clientY - press.current.y) > 10) clearTimeout(press.current.t); },
+    onPointerUp: () => clearTimeout(press.current.t),
+    onPointerLeave: () => clearTimeout(press.current.t),
+    onContextMenu: (e) => { e.preventDefault(); if (!press.current.fired) { clearTimeout(press.current.t); press.current.fired = true; onPin?.(id); } },
+  });
   const list = ql ? all.filter((k) => [k.name, k.other?.username, k.other?.name].some((x) => String(x || '').toLowerCase().includes(ql))) : all;
   const lene = all.reduce((s, k) => s + k.lene, 0);
   const dene = all.reduce((s, k) => s + k.dene, 0);
@@ -95,11 +109,11 @@ export default function KhataList({ list: all, me, requests, busy, onOpen, onAdd
             const inn = net > 0, out = net < 0;
             const group = k.type === 'group';
             return (
-              <motion.button key={k.id} layout="position" className={'entry kl-row' + (k.unread > 0 ? ' unread' : '')} onClick={() => onOpen(k.id)} whileTap={{ scale: 0.985 }}
+              <motion.button key={k.id} layout="position" className={'entry kl-row' + (k.unread > 0 ? ' unread' : '') + (k.pinned ? ' pinned' : '')} onClick={() => { if (press.current.fired) { press.current.fired = false; return; } onOpen(k.id); }} {...longPress(k.id)} whileTap={{ scale: 0.985 }}
                 initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.03 }}>
                 <span className={'who-av sm' + (group ? ' grp' : '')} style={{ '--c': k.color }}>{group ? <Users size={18} /> : k.name[0]}</span>
                 <span className="entry-main">
-                  <span className="kl-top"><span className="entry-title">{k.name}</span><small className="kl-when">{whenLabel(k.lastAct?.at || k.last)}</small></span>
+                  <span className="kl-top"><span className="entry-title">{k.name}</span>{k.pinned && <Pin size={13} className="kl-pin" aria-label={t_("Pin")} />}<small className="kl-when">{whenLabel(k.lastAct?.at || k.last)}</small></span>
                   <span className="kl-bottom">
                     <span className="entry-sub">
                       <b className={'kl-bal' + (inn ? ' in' : out ? ' out' : '')}>{net ? (inn ? t_("{0} lene", rs(Math.abs(net))) : t_("{0} dene", rs(Math.abs(net)))) : t_("Barabar")}</b>
@@ -112,6 +126,7 @@ export default function KhataList({ list: all, me, requests, busy, onOpen, onAdd
               </motion.button>
             );
           })}
+          {all.length > 1 && !ql && <p className="kl-hint"><Pin size={12} />{' '}{t_("Kisi khate ko dabaye rakho to woh upar pin ho jayega")}</p>}
         </div>
       )}
 

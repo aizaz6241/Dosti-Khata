@@ -1,7 +1,7 @@
 import { t_ } from './i18n.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Home as HomeIcon, BookOpen, BarChart3, Plus, Receipt, ArrowUpRight, LogOut, KeyRound, Smartphone, HandCoins, Bell, BellOff, RefreshCw, History, Mic, ArrowDownLeft, ArrowLeftRight, CalendarDays, Landmark, Users, Undo2, Grip, ListOrdered, FileDown, Target, Coins, UserRound, ShieldCheck, Link2, Download, AtSign, Pencil, Lock as LockIcon, LockOpen, CloudUpload, BadgeCheck, ChevronLeft, ChevronRight, UserPlus, Sparkles } from 'lucide-react';
+import { Home as HomeIcon, BookOpen, BarChart3, Plus, Receipt, ArrowUpRight, LogOut, Trash2, KeyRound, Smartphone, HandCoins, Bell, BellOff, RefreshCw, History, Mic, ArrowDownLeft, ArrowLeftRight, CalendarDays, Landmark, Users, Undo2, Grip, ListOrdered, FileDown, Target, Coins, UserRound, ShieldCheck, Link2, Download, AtSign, Pencil, Lock as LockIcon, LockOpen, CloudUpload, BadgeCheck, ChevronLeft, ChevronRight, UserPlus, Sparkles } from 'lucide-react';
 import { api, LS, thisMonth, haptic, nowTime, today } from './lib';
 import { computeLedger, monthStats } from '../server/ledger.js';
 import { useKhata, applyQueue, applyMine, newId } from './sync';
@@ -195,6 +195,20 @@ export default function App() {
     const flows = khataFlows(mine.links, rows, me).map((f) => ({ ...f, friend: friendOf[kOfRow.get(String(f.entryId))] })); // khate ki entries jo kisi account se judi hain
     const allTx = [...mine.ptx, ...flows];
     const spend = sharedSpend(rows, me); // khate mein mera hissa = mera kharcha
+    // Len-den mein dikhane ke liye: har khate ke kharche mein mera hissa, aur woh chuka ya baqi
+    const shares = [];
+    for (const k of khataList) {
+      const kr = rows.filter((r) => (r.khataId || 'k_legacy') === k.id);
+      if (!kr.length) continue;
+      const calc = k.type === 'group' ? null : Object.fromEntries(computeLedger(kr, k.members).entries.map((e) => [String(e.clientId || e._id), e.calc]));
+      for (const sp of sharedSpend(kr, me)) {
+        const c = calc?.[String(sp.entryId)];
+        const byMe = sp.paidBy === me;
+        const left = byMe ? 0 : c ? Math.max(0, Math.round((c.left ?? 0) * 100) / 100) : null;
+        const status = byMe ? 'paid' : !c ? 'group' : left <= 0.5 ? 'cleared' : left < sp.amount - 0.5 ? 'partial' : 'due';
+        shares.push({ ...sp, _id: 's-' + sp.entryId, clientId: 's-' + sp.entryId, type: 'khata_share', share: true, khataId: k.id, friend: k.name, byMe, payerName: byMe ? null : k.type === 'group' ? (k.people?.find((p) => p.id === sp.paidBy)?.name || t_("Koi")) : k.name, status, left });
+      }
+    }
     const balances = accountBalances(mine.accounts, allTx);
     const people = peopleLedger(mine.contacts.filter((c) => !c.archived), mine.ptx, mine.accounts);
     const worth = netWorth(mine.accounts, balances, rates);
@@ -214,7 +228,7 @@ export default function App() {
     const minDate = [...allTx, ...spend].reduce((m, t) => (t.date && t.date < m ? t.date : m), today());
     const budget = Number(mine.prefs?.budget) || 0;
     const catBudgets = mine.prefs?.catBudgets || {};
-    return { mine, rates, balances, people, worth, owedToMe, iOwe, allTx, spend, linkOf, reportFor, reportRange, minDate, budget, catBudgets, report: reportFor(meraMonth) };
+    return { mine, rates, balances, people, worth, owedToMe, iOwe, allTx, spend, shares, linkOf, reportFor, reportRange, minDate, budget, catBudgets, report: reportFor(meraMonth) };
   }, [sync.mine, sync.queue, me, meraMonth, live, allRows, khataList, dayKey]);
 
   // Money Manager ka hisaab: sirf jab Analytics ya Budget khula ho (phone par, server par kuch nahi)
@@ -558,7 +572,7 @@ export default function App() {
 
   const otherName = active ? active.name : undefined;
   const goShared = (id) => { setMode('dosti'); setActiveKRaw(id); LS.set('khata.active', id); setTabs2((t) => ({ ...t, dosti: 'khata' })); };
-  const openTxn = (t) => (t.synthetic ? (byKey[t.entryId] ? open(byKey[t.entryId]) : null) : setSheet({ kind: 'ptx', row: t }));
+  const openTxn = (t) => (t.share ? goShared(t.khataId) : t.synthetic ? (byKey[t.entryId] ? open(byKey[t.entryId]) : null) : setSheet({ kind: 'ptx', row: t }));
   const pdf = async (period) => {
     say(t_("PDF ban raha hai..."));
     try {
@@ -609,7 +623,8 @@ export default function App() {
   };
   const pickRange = (value, onApply) => setSheet({ kind: 'range', value, onApply });
   const P = mera.mine.prefs || {};
-  const prefsBase = { rates: P.rates || {}, manual: P.manual || [], budget: Number(P.budget) || 0, customCats: P.customCats || [], catBudgets: P.catBudgets || {}, saveGoal: Number(P.saveGoal) || 0, efMonths: Number(P.efMonths) || 6, warnAt: Number(P.warnAt) || 80, starters: !!P.starters };
+  const prefsBase = { rates: P.rates || {}, manual: P.manual || [], budget: Number(P.budget) || 0, customCats: P.customCats || [], catBudgets: P.catBudgets || {}, saveGoal: Number(P.saveGoal) || 0, efMonths: Number(P.efMonths) || 6, warnAt: Number(P.warnAt) || 80, starters: !!P.starters, pins: P.pins || [] };
+  const togglePin = (id) => { const on = prefsBase.pins.includes(id); sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...prefsBase, pins: on ? prefsBase.pins.filter((x) => x !== id) : [id, ...prefsBase.pins] } }); haptic(10); say(on ? t_("Pin hata diya") : t_("Khata upar pin ho gaya")); };
   const addCategory = (c) => { sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...prefsBase, customCats: [...prefsBase.customCats, c] } }); haptic(10); say(t_("\"{0}\" category ban gayi", c.label)); };
   const savePrefs = async (b, msg) => { await sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...prefsBase, ...b } }); setSheet(null); doneMsg(msg); };
   // Account hatao: paise hon to nahi. Purana len-den ho to mitao nahi, band karo (warna purane kharche ghalat currency mein gine jate: USDT ka 10 = Rs 10)
@@ -640,7 +655,7 @@ export default function App() {
     home: <MeraHome {...mcommon} allTx={mera.allTx} balances={mera.balances} report={mera.report} worth={mera.worth} owedToMe={mera.owedToMe} iOwe={mera.iOwe} budget={mera.budget} catBudgets={mera.catBudgets} onBudget={() => setSheet({ kind: 'budget' })}
       onOpenTxn={openTxn} onAll={() => setTab('txns')} onGo={setTab} onRefresh={refreshAll} onSettle={dueKhate.length ? openSettle : null}
       onRemoveAccount={(a) => dropAccount(a, true)} />,
-    txns: <MeraTxns {...mcommon} allTx={mera.allTx} period={tPeriod} setPeriod={setTPeriod} onPick={() => pickRange(tPeriod, setTPeriod)} onOpen={openTxn} onPdf={(p) => setSheet({ kind: 'pdf', period: p })} />,
+    txns: <MeraTxns {...mcommon} allTx={mera.allTx} shares={mera.shares} period={tPeriod} setPeriod={setTPeriod} onPick={() => pickRange(tPeriod, setTPeriod)} onOpen={openTxn} onPdf={(p) => setSheet({ kind: 'pdf', period: p })} />,
     accounts: <MeraAccounts {...mcommon} balances={mera.balances} worth={mera.worth} owedToMe={mera.owedToMe} iOwe={mera.iOwe} allTx={mera.allTx} onGo={setTab}
       onRestore={async (a) => { await mSave('accounts', { ...a, archived: false }, a); doneMsg(t_("{0} wapas khul gaya", a.name)); }} />,
     budget: coach && <BudgetPage coach={coach} budget={mera.budget} catBudgets={mera.catBudgets} prefs={P} reportFor={mera.reportFor}
@@ -851,6 +866,30 @@ export default function App() {
   }
   if (s?.kind === 'install') { sheetTitle = t_("Phone par lagao"); sheetBody = <InstallGuide prompt={installEvt} onPrompt={install} />; }
   if (s?.kind === 'pin') { sheetTitle = t_("PIN badlo"); sheetBody = <PinForm busy={busy} onSave={changePin} />; }
+  if (s?.kind === 'delacc') {
+    sheetTitle = t_("Account delete karein?");
+    sheetBody = (
+      <div className="form del-sheet">
+        <p className="sheet-text">{t_("Ye wapas nahi hoga. Ye sab hamesha ke liye mit jayega:")}</p>
+        <ul className="del-list">
+          <li>{t_("Mera Hisaab: accounts, len-den, budget, logon ka khata")}</li>
+          <li>{t_("Aap ka naam, username, email aur Google ka jor")}</li>
+          <li>{t_("Notifications, payout key aur bheji hui requests")}</li>
+        </ul>
+        <p className="sheet-text muted">{t_("Doston ke khaton mein jo entries hain woh un ka bhi hisaab hain, is liye un ke paas rahengi, magar aap ka naam \"Deleted user\" ho jayega.")}</p>
+        <p className="sheet-text muted">{t_("Chaho to pehle Backup le lo (Settings > Backup).")}</p>
+        <DeleteConfirm busy={busy} onDelete={async () => {
+          setBusy(true);
+          try {
+            await api('/account/delete', { method: 'POST', body: { confirm: 'DELETE' } });
+            setSheet(null); logout();
+            ['khata.mine', 'khata.queue', 'khata.backup', 'khata.backupCfg', 'khata.lastBackup', 'khata.lastUser', 'khata.pushSent', 'khata.rates', 'khata.mode', 'khata.tabs', 'khata.hideAmt'].forEach(LS.del);
+            say(t_("Account delete ho gaya"));
+          } catch (e) { say(e.message); } finally { setBusy(false); }
+        }} />
+      </div>
+    );
+  }
   if (s?.kind === 'logoutall') {
     sheetTitle = t_("Baqi sab phones se log out?");
     sheetBody = (
@@ -994,6 +1033,7 @@ export default function App() {
           if (profile?.guest) { setSheet({ kind: 'guestout' }); return; }
           setSheet(null); logout();
         }}><LogOut size={18} />{' '}{t_("Log out")}</button>
+        {!profile?.member && <button className="set-row del-acc" onClick={() => setSheet({ kind: 'delacc' })}><Trash2 size={18} /><span className="set-text">{t_("Account delete karo")}<small>{t_("Hamesha ke liye: aap ka sara data mit jayega")}</small></span></button>}
       </div>
     );
   }
@@ -1070,7 +1110,7 @@ export default function App() {
               ? <GroupView k={group} rows={groupRows} me={me} newKeys={newKeys} onExpense={() => setSheet({ kind: 'gexpense' })} onPayment={(prefill) => setSheet({ kind: 'gpayment', prefill })}
                 onOpen={(e) => setSheet({ kind: 'gdetail', entry: e })} onConfirm={confirm} />
               : mode === 'dosti' && !active
-              ? <KhataList list={khataList} me={me} requests={sync.requests} busy={busy} onOpen={setActiveK} onAdd={() => setSheet({ kind: 'addfriend' })}
+              ? <KhataList list={khataList} pins={prefsBase.pins} onPin={togglePin} me={me} requests={sync.requests} busy={busy} onOpen={setActiveK} onAdd={() => setSheet({ kind: 'addfriend' })}
                 onAccept={(id) => reqAct(id, 'accept')} onReject={(id) => reqAct(id, 'reject')} onCancel={(id) => reqAct(id, 'cancel')} />
               : (screens[tab] || screens.home)}
           </motion.div>
@@ -1146,5 +1186,17 @@ function GroupQr({ id, name }) {
       <strong className="qr-name">{name}</strong>
       {err ? <p className="err">{err}</p> : <p className="hint">{t_("Saamne wala apni app mein")}{' '}<b>{t_("+ → QR scan karo")}</b>{' '}{t_("se scan kare. Admin manzoor karega to shamil ho jayega.")}</p>}
     </div>
+  );
+}
+
+// Delete se pehle "DELETE" likhwao, taake ghalti se na dab jaye
+function DeleteConfirm({ busy, onDelete }) {
+  const [v, setV] = useState('');
+  const ok = v.trim().toUpperCase() === 'DELETE';
+  return (
+    <>
+      <label className="field"><span>{t_("Pakka karne ke liye DELETE likho")}</span><input value={v} onChange={(e) => setV(e.target.value)} placeholder="DELETE" autoCapitalize="characters" autoComplete="off" /></label>
+      <button className="btn danger sure wide" disabled={!ok || busy} onClick={onDelete}><Trash2 size={18} />{' '}{busy ? t_("Delete ho raha hai...") : t_("Hamesha ke liye delete karo")}</button>
+    </>
   );
 }

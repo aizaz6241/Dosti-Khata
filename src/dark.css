@@ -152,8 +152,18 @@
 :root[data-theme="dark"] .ai-choice.soon { border: 1.5px dashed hsl(228 42% 22%); }
 :root[data-theme="dark"] .ip-badge { background: hsl(42 42% 21%); color: hsl(39 25% 76%); }
 :root[data-theme="dark"] .kl-bal.out { color: hsl(36 67% 64%); }
+:root[data-theme="dark"] .src-badge.kh { color: hsl(166 25% 78%); background: hsl(155 42% 20%); }
+:root[data-theme="dark"] .share-row .entry-icon.m-share { background: hsl(154 39% 19%); color: hsl(164 25% 77%); }
+:root[data-theme="dark"] .share-sum { background: linear-gradient(135deg, hsl(154 42% 18%), hsl(215 42% 16%)); border: 1px solid hsl(155 35% 22%); }
+:root[data-theme="dark"] .share-sum .ss-top { color: hsl(166 25% 80%); }
+:root[data-theme="dark"] .set-row.del-acc { color: hsl(3 58% 67%); }
+:root[data-theme="dark"] .set-row.del-acc small { color: hsl(3 58% 67%); }
 
 :root[data-theme="dark"] .chip.ghost.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 :root[data-theme="dark"] .hero .btn.light { background: rgba(255, 255, 255, 0.94); color: #0F3D33; }
 :root[data-theme="dark"] .install-card { color: var(--pine-2); }
 :root[data-theme="dark"] .install-card.notify { background: #1E2550; color: #AEB8FF; }
+:root[data-theme="dark"] .src-badge.kh { color: #7FE0BE; background: #163A30; }
+:root[data-theme="dark"] .share-row .entry-icon.m-share { background: #163A30; color: #7FE0BE; }
+:root[data-theme="dark"] .share-sum { background: linear-gradient(135deg, #14302A, #171B27); border-color: #24443B; }
+:root[data-theme="dark"] .share-sum .ss-top { color: #7FE0BE; }

@@ -31,12 +31,36 @@ export function TxnRow({ t, accounts, contacts, onOpen, i = 0, otherName = t_("D
     <motion.button className={'entry' + (t.reversed ? ' reversed' : '')} onClick={() => onOpen(t)} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.02 }}>
       <span className={'entry-icon m-' + (['lend', 'borrow', 'got_back', 'paid_back'].includes(t.type) ? 'loan' : sign > 0 ? 'in' : sign < 0 ? 'out' : 'mv')}><Icon size={18} /></span>
       <span className="entry-main">
-        <span className="entry-title"><span className="et-text">{title}</span>{srcName && <span className="src-badge">{srcName}</span>}{t.reversed && <span className="rev-badge">{t_("Wapas (reverse)")}</span>}{t.pending && <span className="edited-tag">{t_("sync baqi")}</span>}</span>
+        <span className="entry-title"><span className="et-text">{title}</span>{srcName && <span className="src-badge">{srcName}</span>}{t.reversed && <span className="rev-badge">{t_("Wapas (reverse)")}</span>}{t.synthetic && t.khataType === 'payment' && <span className="src-badge kh">{t.type === 'khata_out' ? t_("Khata chukaya") : t_("Khata se mila")}</span>}{t.synthetic && t.khataType === 'expense' && <span className="src-badge kh">{t_("Poora bill")}</span>}{t.pending && <span className="edited-tag">{t_("sync baqi")}</span>}</span>
         <span className="entry-sub"><span className="entry-time">{timeLabel(t)}</span>{fm ? `${fm}, ` : ''}{sub}</span>
       </span>
       <span className="entry-side">
         <span className={'entry-amt ' + (sign > 0 ? 'mine' : sign < 0 ? 'theirs' : '')}>{sign > 0 ? '+' : sign < 0 ? '−' : ''}{money(Math.abs(t.amount), cur).replace('Rs ', '')}</span>
         {cur !== 'PKR' && <span className="pill mute">{cur}</span>}
+      </span>
+    </motion.button>
+  );
+}
+
+// Khate ke kharche mein mera hissa: account se paise nahi hile, sirf kharcha gina gaya. Paid / baqi saath.
+export function ShareRow({ t, onOpen, i = 0 }) {
+  const m = catInfo(t.category);
+  const Icon = m.icon;
+  const pill = t.status === 'paid' ? <span className="pill ok">{t_("Paid")}</span>
+    : t.status === 'cleared' ? <span className="pill ok">{t_("Chuka diya")}</span>
+    : t.status === 'partial' ? <span className="pill part">{t_("{0} baqi", money(t.left))}</span>
+    : t.status === 'due' ? <span className="pill due">{t_("Baqi")}</span>
+    : <span className="pill mute">{t_("Group")}</span>;
+  return (
+    <motion.button className="entry share-row" onClick={() => onOpen(t)} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.02 }}>
+      <span className="entry-icon m-share"><Icon size={18} /></span>
+      <span className="entry-main">
+        <span className="entry-title"><span className="et-text">{t.note ? t.note.charAt(0).toUpperCase() + t.note.slice(1) : m.label}</span><span className="src-badge kh">{t_("Mera hissa")}</span></span>
+        <span className="entry-sub"><span className="entry-time">{timeLabel(t)}</span>{t.byMe ? t_("Aap ne diye · {0} khata", t.friend) : t_("{0} ne diye · {1} khata", t.payerName, t.friend)}</span>
+      </span>
+      <span className="entry-side">
+        <span className="entry-amt share">{money(t.amount).replace('Rs ', '')}</span>
+        {pill}
       </span>
     </motion.button>
   );
@@ -522,21 +546,35 @@ export function MeraAnalytics({ mine, period, setPeriod, onPick, reportRange, re
 /* ---------------- Len-den (saare transactions) ---------------- */
 const IN_T = ['income', 'borrow', 'got_back', 'khata_in'];
 const OUT_T = ['expense', 'lend', 'paid_back', 'khata_out'];
-export function MeraTxns({ mine, allTx, rates, period, setPeriod, onPick, onOpen, otherName, onPdf }) {
+export function MeraTxns({ mine, allTx, shares = [], rates, period, setPeriod, onPick, onOpen, otherName, onPdf }) {
   const [q, setQ] = useState('');
   const [type, setType] = useState('all');
   const [acc, setAcc] = useState('all');
   const list = useMemo(() => {
     const ql = q.trim().toLowerCase();
-    return [...allTx].sort(sortTx).filter((t) => {
+    return [...allTx, ...shares].sort(sortTx).filter((t) => {
       if (t.date < period.from || t.date > period.to) return false;
-      if (type === 'khata' ? !t.synthetic : type !== 'all' && !(type === 'loan' ? ['lend', 'borrow', 'got_back', 'paid_back'].includes(t.type) : t.type === type)) return false;
+      if (t.share) { if (acc !== 'all' || !['all', 'expense', 'khata'].includes(type)) return false; }
+      else if (type === 'khata' ? !t.synthetic : type !== 'all' && !(type === 'loan' ? ['lend', 'borrow', 'got_back', 'paid_back'].includes(t.type) : t.type === type)) return false;
       if (acc !== 'all' && t.accountId !== acc && t.toAccountId !== acc) return false;
       if (!ql) return true;
       const who = mine.contacts.find((c) => idOf(c) === t.contactId)?.name || '';
-      return [t.note, catMeta(t).label, who, String(Math.round(Math.abs(t.amount)))].join(' ').toLowerCase().includes(ql);
+      return [t.note, t.share ? catInfo(t.category).label : catMeta(t).label, who, t.friend || '', String(Math.round(Math.abs(t.amount)))].join(' ').toLowerCase().includes(ql);
     });
-  }, [allTx, mine.contacts, q, type, acc, period]);
+  }, [allTx, shares, mine.contacts, q, type, acc, period]);
+  // Khaton mein mera hissa: kitna main ne khud diya, kitna chuka diya, kitna abhi baqi
+  const shareSum = useMemo(() => {
+    const r = { total: 0, mine: 0, cleared: 0, due: 0, n: 0 };
+    for (const t of list) {
+      if (!t.share) continue;
+      r.n++; r.total += t.amount;
+      if (t.status === 'paid') r.mine += t.amount;
+      else if (t.status === 'cleared') r.cleared += t.amount;
+      else if (t.status === 'partial') { r.due += t.left; r.cleared += t.amount - t.left; }
+      else if (t.status === 'due') r.due += t.amount;
+    }
+    return r;
+  }, [list]);
   const tot = useMemo(() => {
     let i = 0, o = 0;
     for (const t of list) {
@@ -570,7 +608,7 @@ export function MeraTxns({ mine, allTx, rates, period, setPeriod, onPick, onOpen
         {q && <button className="icon-btn s-clear" onClick={() => setQ('')} aria-label={t_("Saaf karo")}><X size={17} /></button>}
       </label>
       <div className="scroller">
-        {[['all', t_("Sab")], ['expense', t_("Kharche")], ['income', t_("Aamdani")], ['transfer', t_("Transfer")], ['loan', t_("Qarz")], ['khata', otherName]].map(([id, l]) => (
+        {[['all', t_("Sab")], ['expense', t_("Kharche")], ['income', t_("Aamdani")], ['transfer', t_("Transfer")], ['loan', t_("Qarz")], ['khata', t_("Khate se")]].map(([id, l]) => (
           <button key={id} className={'chip ghost' + (type === id ? ' on' : '')} onClick={() => setType(id)}>{l}</button>
         ))}
       </div>
@@ -578,12 +616,23 @@ export function MeraTxns({ mine, allTx, rates, period, setPeriod, onPick, onOpen
         <button className={'chip' + (acc === 'all' ? ' on' : '')} onClick={() => setAcc('all')}>{t_("Sab accounts")}</button>
         {mine.accounts.filter((a) => !a.archived).map((a) => <button key={idOf(a)} className={'chip' + (acc === idOf(a) ? ' on' : '')} onClick={() => setAcc(idOf(a))}>{a.name}</button>)}
       </div>
+      {shareSum.n > 0 && (
+        <div className="share-sum">
+          <div className="ss-top"><Users size={16} /><span>{t_("Khaton mein aap ka hissa")}</span><b>{money(shareSum.total)}</b></div>
+          <div className="ss-parts">
+            <span><i className="dot ok" />{t_("Aap ne diye")}{' '}<b>{money(shareSum.mine)}</b></span>
+            <span><i className="dot ok2" />{t_("Chuka diya")}{' '}<b>{money(shareSum.cleared)}</b></span>
+            <span><i className="dot due" />{t_("Baqi")}{' '}<b>{money(shareSum.due)}</b></span>
+          </div>
+          <small>{t_("Ye aap ka asal kharcha hai (khana, petrol...). Dost ko hisaab ke paise bhejna alag transfer hai, kharcha nahi.")}</small>
+        </div>
+      )}
       {list.length === 0 ? <div className="empty"><p>{t_("Is muddat mein kuch nahi mila.")}</p></div> : groupByDay(list).map((g) => {
         const n = dayNet(g.items);
         return (
           <section key={g.day} className="day-group">
             <h3><span>{dayLabel(g.day)}</span>{n !== 0 && <span className={n < 0 ? 'neg' : 'pos'}>{n > 0 ? '+' : '−'}{money(Math.abs(n)).replace('Rs ', '')}</span>}</h3>
-            <div className="entries">{g.items.map((t, i) => <TxnRow key={idOf(t)} t={t} i={i} accounts={mine.accounts} contacts={mine.contacts} otherName={otherName} onOpen={onOpen} />)}</div>
+            <div className="entries">{g.items.map((t, i) => (t.share ? <ShareRow key={idOf(t)} t={t} i={i} onOpen={onOpen} /> : <TxnRow key={idOf(t)} t={t} i={i} accounts={mine.accounts} contacts={mine.contacts} otherName={otherName} onOpen={onOpen} />))}</div>
           </section>
         );
       })}
@@ -660,7 +709,7 @@ export function AllTxns({ mine, allTx, otherName, onOpen }) {
         {q && <button className="icon-btn s-clear" onClick={() => setQ('')} aria-label={t_("Saaf karo")}><X size={17} /></button>}
       </label>
       <div className="scroller">
-        {[['all', t_("Sab")], ['expense', t_("Kharche")], ['income', t_("Aamdani")], ['transfer', t_("Transfer")], ['loan', t_("Qarz")], ['khata', otherName]].map(([id, l]) => (
+        {[['all', t_("Sab")], ['expense', t_("Kharche")], ['income', t_("Aamdani")], ['transfer', t_("Transfer")], ['loan', t_("Qarz")], ['khata', t_("Khate se")]].map(([id, l]) => (
           <button key={id} className={'chip ghost' + (type === id ? ' on' : '')} onClick={() => setType(id)}>{l}</button>
         ))}
       </div>

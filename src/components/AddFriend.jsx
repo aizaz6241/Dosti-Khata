@@ -31,8 +31,9 @@ export function codeFrom(text) {
   const t = String(text || '').trim();
   try {
     const u = new URL(t);
-    return u.searchParams.get('q') || u.searchParams.get('k') || '';
+    return u.searchParams.get('q') || u.searchParams.get('k') || u.searchParams.get('d') || '';
   } catch { /* seedha code */ }
+  if (/^d\.[A-Za-z0-9_-]{20,40}$/.test(t)) return t; // naya device jodne ka QR
   return /^[qljc]\.[A-Za-z0-9_-]{1,80}\.\d{10}\.[a-f0-9]{32}$/.test(t) ? t : '';
 }
 
@@ -74,7 +75,7 @@ export function MyQr({ name, onScanInstead }) {
 }
 
 // Camera se QR scan
-export function QrScan({ onCode }) {
+export function QrScan({ onCode, hint }) {
   const video = useRef(null);
   const [err, setErr] = useState('');
   const done = useRef(false);
@@ -99,7 +100,7 @@ export function QrScan({ onCode }) {
     <div className="qr-box">
       <div className="scan-wrap">
         <video ref={video} playsInline muted />
-        {!err && <span className="scan-hint"><Camera size={14} />{' '}{t_("Dost ka QR camera ke saamne rakho")}</span>}
+        {!err && <span className="scan-hint"><Camera size={14} />{' '}{hint || t_("Dost ka QR camera ke saamne rakho")}</span>}
       </div>
       {err && <p className="err">{err}</p>}
     </div>

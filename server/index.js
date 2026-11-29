@@ -11,6 +11,7 @@ import { personalRoutes } from './personal.js';
 import { createRates } from './rates.js';
 import { hookRoutes, hookAdminRoutes } from './hook.js';
 import { createGoogle } from './google.js';
+import { makeSessions, MAX_DEVICES } from './devices.js';
 import { UTApi, UTFile } from 'uploadthing/server';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -142,6 +143,15 @@ async function loadUsers() {
 
 /* ---- naye accounts: Google ya bina login (guest) ---- */
 const google = createGoogle({ prod: PROD });
+const fullIp = (req) => (PROD && req.get('cf-connecting-ip')) || req.ip || '';
+const sessions = makeSessions({ store, prod: PROD, clientIp: fullIp });
+// Login hote hi naya device (session) aur us ka token
+const devHint = (req) => { const d = req.body?.device || {}; return { model: typeof d.model === 'string' ? d.model : '', standalone: !!d.standalone }; };
+async function loginReply(u, req, via, extra = {}) {
+  const s = await sessions.create(u, req, via, { hint: devHint(req), ...extra });
+  if (s.full) return null;
+  return { token: tokenFor(u, s._id), me: u._id, people: publicPeople(), profile: profileOf(u) };
+}
 const isMember = (id) => IDS.includes(id); // Aizaz-Abdullah wala dosti khata (abhi sirf in dono ka)
 const RESERVED = new Set(['admin', 'root', 'support', 'help', 'dosti', 'khata', 'dostikhata', 'ezox', 'api', 'system', 'official', 'bazario']);
 const normUser = (s) => String(s || '').trim().replace(/^@/, '').toLowerCase();
@@ -306,13 +316,20 @@ const TOKEN_DAYS = 180;
 // Purane accounts ka token PIN se juda; naye accounts ka tokenKey se
 const keyOfUser = (u) => (u.pinHash || u.tokenKey || '') + (u.tokenGen ? ':' + u.tokenGen : ''); // tokenGen badla = purane sab login band
 const sign = (u, exp) => crypto.createHmac('sha256', SECRET).update(exp ? `${u._id}:${keyOfUser(u)}:${exp}` : `${u._id}:${keyOfUser(u)}`).digest('hex');
-const tokenFor = (u) => { const exp = Math.floor(Date.now() / 1000) + TOKEN_DAYS * 86400; return `${u._id}.${exp}.${sign(u, exp)}`; };
+// Token: id.muddat.device.dastakhat (device = session; device hataya to token band). Purane tokens bina device ke.
+const tokenFor = (u, sid) => { const exp = Math.floor(Date.now() / 1000) + TOKEN_DAYS * 86400; return sid ? `${u._id}.${exp}.${sid}.${sign(u, `${exp}:${sid}`)}` : `${u._id}.${exp}.${sign(u, exp)}`; };
+const sidOf = (tok) => { const p = String(tok || '').split('.'); return p.length === 4 ? p[2] : null; };
 const LEGACY_UNTIL = Date.parse('2027-02-01T00:00:00Z'); // purane (bina muddat) tokens sirf tab tak, app inhein khud badal deti hai
 const safeEq = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 function userFromToken(tok) {
   const parts = String(tok || '').split('.');
   const u = users.get(parts[0]);
   if (!u) return null;
+  if (parts.length === 4) {
+    const exp = Number(parts[1]);
+    if (!(exp > Date.now() / 1000) || !/^s[A-Za-z0-9_-]{8,40}$/.test(parts[2])) return null;
+    return safeEq(parts[3], sign(u, `${parts[1]}:${parts[2]}`)) ? u : null;
+  }
   if (parts.length === 3) {
     const exp = Number(parts[1]);
     if (!(exp > Date.now() / 1000)) return null;
@@ -321,7 +338,7 @@ function userFromToken(tok) {
   if (parts.length === 2 && u.pinHash && Date.now() < LEGACY_UNTIL) return safeEq(parts[1], sign(u)) ? u : null;
   return null;
 }
-const tokenExp = (tok) => { const p = String(tok || '').split('.'); return p.length === 3 ? Number(p[1]) : 0; };
+const tokenExp = (tok) => { const p = String(tok || '').split('.'); return p.length >= 3 ? Number(p[1]) : 0; };
 // PIN check bina server roke (scryptSync 0.1 CPU par ~1 second sab requests rok deta tha)
 const scryptA = (pin, salt) => new Promise((ok, no) => crypto.scrypt(String(pin), salt, 32, (e, k) => (e ? no(e) : ok(k))));
 const pinOkAsync = async (u, pin) => {
@@ -369,7 +386,7 @@ app.post('/api/login', async (req, res, next) => { try {
     return res.status(401).json({ error: 'PIN ghalat hai. Dobara likhein.' });
   }
   tries.delete(key);
-  res.json({ token: tokenFor(u), me: u._id, people: publicPeople(), profile: profileOf(u) });
+  res.json(await loginReply(u, req, 'pin'));
 } catch (e) { next(e); } });
 
 /* ---------------- Google / bina login ---------------- */
@@ -382,7 +399,7 @@ app.post('/api/auth/guest', async (req, res, next) => {
     // Ek IP se 10, aur poori app mein ek ghante mein had (koi lakhon khaali accounts bana kar database na bhar de)
     if (n > 10 || ++guestAll > Number(process.env.GUEST_PER_HOUR || 2000)) return res.status(429).json({ error: 'Bohat naye account ban gaye. Thori der baad, ya Google se login karo.' });
     const u = await newUser({ name: 'Mehmaan', guest: true });
-    res.status(201).json({ token: tokenFor(u), me: u._id, people: publicPeople(), profile: profileOf(u) });
+    res.status(201).json(await loginReply(u, req, 'guest'));
   } catch (e) { next(e); }
 });
 // Google se login: is Google ka account ho to wohi khulega, warna naya banega (ek Google = ek account)
@@ -392,7 +409,25 @@ app.post('/api/auth/google', async (req, res, next) => {
     let u = byGoogle(g.sub);
     const created = !u;
     if (!u) u = await newUser({ name: cleanName(g.name) || g.email.split('@')[0], googleSub: g.sub, email: g.email });
-    res.status(created ? 201 : 200).json({ token: tokenFor(u), me: u._id, people: publicPeople(), profile: profileOf(u), created });
+    res.status(created ? 201 : 200).json({ ...(await loginReply(u, req, 'google')), created });
+  } catch (e) { next(e); }
+});
+// Naya device QR se: purane phone ke QR ka code. Sirf 2 minute, ek dafa, aur 5 se zyada devices nahi.
+const linkHits = new Map(); setInterval(() => linkHits.clear(), 600e3).unref();
+app.post('/api/auth/link', async (req, res, next) => {
+  try {
+    const ip = clientIp(req);
+    const n = (linkHits.get(ip) || 0) + 1; linkHits.set(ip, n);
+    if (n > 20) return res.status(429).json({ error: 'Bohat koshishein. 10 minute baad.' });
+    const v = await sessions.useLink(req.body?.code);
+    const u = v && users.get(v.user);
+    if (!u || u.deleted) return res.status(400).json({ error: 'Yeh QR purana ho gaya ya pehle istemal ho chuka. Doosre phone par naya QR kholo.' });
+    const by = v.by ? (await sessions.get(v.by))?.name || '' : '';
+    const r = await loginReply(u, req, 'link', { by });
+    if (!r) return res.status(409).json({ error: `Is account par pehle hi ${MAX_DEVICES} devices jude hain. Pehle koi device hatao (Settings > Devices).` });
+    if (v.by) await sessions.event(v.by, 'linked', (await sessions.get(sidOf(r.token)))?.name || '');
+    broadcast('devices', { at: Date.now() }, u._id);
+    res.json(r);
   } catch (e) { next(e); }
 });
 
@@ -515,27 +550,96 @@ app.all('/api/cron/tick', async (req, res, next) => {
 hookRoutes(app, store, { users: IDS, prod: PROD, onMine: (me) => broadcast('mine', { at: Date.now() }, me), notify: (...a) => push.notify(...a) });
 
 // Is ke baad har cheez ke liye login zaroori
-app.use('/api', (req, res, next) => {
-  let u = userFromToken(req.get('x-khata-token')); // token URL mein kabhi nahi (logs / history mein chala jata)
-  if (!u && req.path === '/stream' && req.query.s) { // stream ticket
-    const [id, exp, sig] = String(req.query.s).split('.');
-    if (users.get(id) && Number(exp) > Date.now() / 1000 && safeEq(sig, ticketSig(id, exp))) u = users.get(id);
-  }
-  if (!u || u.deleted) return res.status(401).json({ error: 'Dobara login karein.' });
-  req.me = u._id;
-  next();
+app.use('/api', async (req, res, next) => {
+  try {
+    const tok = req.get('x-khata-token');
+    let u = userFromToken(tok); // token URL mein kabhi nahi (logs / history mein chala jata)
+    let sid = u ? sidOf(tok) : null;
+    if (!u && req.path === '/stream' && req.query.s) { // stream ticket
+      const [id, exp, tsid, sig] = String(req.query.s).split('.');
+      if (users.get(id) && Number(exp) > Date.now() / 1000 && safeEq(sig, ticketSig(id, exp, tsid))) { u = users.get(id); sid = tsid === '-' ? null : tsid; }
+    }
+    if (!u || u.deleted) return res.status(401).json({ error: 'Dobara login karein.' });
+    if (sid) { // device hata diya to yeh token band
+      const s = await sessions.get(sid);
+      if (!s || s.user !== u._id) return res.status(401).json({ error: 'Yeh device hata diya gaya. Dobara login karein.' });
+      sessions.touch(s, req);
+    } // purana token (bina device): app khud /session/start se device banwa leti hai; "baqi sab se log out" purane sab band karta hai
+    req.me = u._id; req.sid = sid;
+    next();
+  } catch (e) { next(e); }
 });
 
 /* ---------------- mera account ---------------- */
 app.get('/api/account', (req, res) => res.set('Cache-Control', 'no-store').json(profileOf(users.get(req.me))));
 // Sab phones se log out (phone gum ho jaye): purane sab tokens band, is phone ko naya token
-app.post('/api/account/logout-all', async (req, res, next) => {
+async function logoutOthers(req, res, next) {
   try {
     const u = users.get(req.me);
-    const updated = await store.users.update(u._id, { tokenGen: (u.tokenGen || 0) + 1 });
+    let sid = req.sid;
+    if (!sid) sid = (await sessions.create(u, req, 'upgrade', { hint: devHint(req) }))._id;
+    await sessions.removeAll(u._id, sid);
+    const updated = await store.users.update(u._id, { tokenGen: (u.tokenGen || 0) + 1 }); // purane (bina device) tokens bhi band
     users.set(u._id, updated);
+    await sessions.event(sid, 'others_out');
     for (const r of [...(streams.get(u._id) || [])]) r.end(); // baqi phones ka live connection bhi band
-    res.json({ token: tokenFor(updated) });
+    res.json({ token: tokenFor(updated, sid) });
+  } catch (e) { next(e); }
+}
+app.post('/api/account/logout-all', logoutOthers);
+app.post('/api/devices/logout-others', logoutOthers);
+
+/* ---------------- devices ---------------- */
+// Purane token wala phone apna device banwaye (app khud karti hai)
+app.post('/api/session/start', async (req, res, next) => {
+  try {
+    const u = users.get(req.me);
+    if (req.sid) return res.json({ token: req.get('x-khata-token') });
+    const s = await sessions.create(u, req, 'upgrade', { hint: devHint(req) });
+    res.json({ token: tokenFor(users.get(u._id), s._id) });
+  } catch (e) { next(e); }
+});
+app.post('/api/session/logout', async (req, res, next) => {
+  try { if (req.sid) await sessions.remove(req.sid); broadcast('devices', { at: Date.now() }, req.me); res.json({ ok: true }); } catch (e) { next(e); }
+});
+const maskIp = (ip = '') => (ip.includes(':') ? ip.split(':').slice(0, 3).join(':') + ':…' : ip.replace(/\.\d+$/, '.…'));
+app.get('/api/devices', async (req, res, next) => {
+  try {
+    const list = (await sessions.list(req.me)).map((s) => ({ id: s._id, name: s.name, via: s.via, app: !!s.app, place: s.place || {}, ip: maskIp(s.ip), createdAt: s.createdAt, lastSeen: (s._id === req.sid ? new Date().toISOString() : s.lastSeen), writes: s.writes || 0, events: s.events || [], current: s._id === req.sid }));
+    res.set('Cache-Control', 'no-store').json({ max: MAX_DEVICES, current: req.sid, list });
+  } catch (e) { next(e); }
+});
+const codeHits = new Map(); setInterval(() => codeHits.clear(), 3600e3).unref();
+app.post('/api/devices/link-code', async (req, res, next) => {
+  try {
+    const n = (codeHits.get(req.me) || 0) + 1; codeHits.set(req.me, n);
+    if (n > 40) return res.status(429).json({ error: 'Thori der baad.' });
+    const list = await sessions.list(req.me);
+    if (list.length >= MAX_DEVICES) return res.status(409).json({ error: `Pehle hi ${MAX_DEVICES} devices jude hain. Naya jodne se pehle koi purana hatao.`, full: true });
+    res.json(await sessions.linkCode(users.get(req.me), req.sid));
+  } catch (e) { next(e); }
+});
+app.post('/api/devices/:sid/logout', async (req, res, next) => {
+  try {
+    const s = await sessions.get(req.params.sid);
+    if (!s || s.user !== req.me) return res.status(404).json({ error: 'Yeh device nahi mila.' });
+    if (s._id === req.sid) return res.status(400).json({ error: 'Yeh yahi device hai. Is ke liye Log out dabao.' });
+    await sessions.remove(s._id);
+    if (req.sid) await sessions.event(req.sid, 'removed', s.name);
+    for (const r of [...(streams.get(req.me) || [])]) if (r.sid === s._id) r.end();
+    broadcast('devices', { at: Date.now() }, req.me);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+// App lock PIN bhool gaye: Google se tasdeeq ho jaye to lock hatao (data wahin rehta hai)
+app.post('/api/account/verify-google', async (req, res, next) => {
+  try {
+    const u = users.get(req.me);
+    if (!u.googleSub) return res.status(400).json({ error: 'Is account se Google juda nahi.' });
+    const g = await google.verify(req.body?.credential);
+    if (g.sub !== u.googleSub) return res.status(403).json({ error: 'Yeh woh Google account nahi jo is account se juda hai.' });
+    if (req.sid) await sessions.event(req.sid, 'unlock');
+    res.json({ ok: true });
   } catch (e) { next(e); }
 });
 // Is account se Google jodo. Agar yeh Google pehle se kisi aur account se juda hai to 409: app poochegi kya karna hai.
@@ -601,6 +705,7 @@ app.post('/api/account/delete', async (req, res, next) => {
     await Promise.all(['accounts', 'ptx', 'contacts', 'prefs', 'links'].map((c) => store[c].removeWhere({ owner: id })));
     await Promise.all([store.subs.removeWhere({ user: id }), store.invites.removeWhere({ from: id }), store.invites.removeWhere({ to: id })]);
     await store.meta.remove('hook:' + id).catch(() => {});
+    await sessions.removeAll(id);
     const updated = await store.users.wipe(id,
       { name: 'Deleted user', deleted: true, deletedAt: new Date().toISOString(), tokenKey: crypto.randomBytes(24).toString('hex'), tokenGen: (u?.tokenGen || 0) + 1 },
       ['username', 'googleSub', 'email', 'pinHash', 'pinSalt', 'guest']);
@@ -1053,12 +1158,14 @@ const streams = new Map(); // userId -> Set(res): bhejna sirf un ko, sab connect
 function broadcast(event, data, onlyUser) {
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   const to = Array.isArray(onlyUser) ? onlyUser : onlyUser ? [onlyUser] : [];
-  for (const id of new Set(to)) for (const r of streams.get(id) || []) r.write(msg);
+  for (const id of new Set(to)) for (const r of streams.get(id) || []) send(r, msg);
 }
-setInterval(() => { for (const set of streams.values()) for (const r of set) r.write(': ping\n\n'); }, 25000).unref(); // sab ke liye ek hi timer
+// Band ho chuke connection par likhna server gira deta tha (write after end): pehle dekho
+function send(r, msg) { if (r.writableEnded || r.destroyed) return; try { r.write(msg); } catch { /* connection ja chuka */ } }
+setInterval(() => { for (const set of streams.values()) for (const r of set) send(r, ': ping\n\n'); }, 25000).unref(); // sab ke liye ek hi timer
 // Live stream ka ticket: 10 minute ka, sirf stream ke liye (asal login token URL / logs mein na jaye)
-const ticketSig = (id, exp) => crypto.createHmac('sha256', SECRET).update(`stream:${id}:${keyOfUser(users.get(id) || {})}:${exp}`).digest('hex');
-app.post('/api/stream/ticket', (req, res) => { const exp = Math.floor(Date.now() / 1000) + 600; res.json({ ticket: `${req.me}.${exp}.${ticketSig(req.me, exp)}` }); });
+const ticketSig = (id, exp, sid = '-') => crypto.createHmac('sha256', SECRET).update(`stream:${id}:${keyOfUser(users.get(id) || {})}:${exp}:${sid}`).digest('hex');
+app.post('/api/stream/ticket', (req, res) => { const exp = Math.floor(Date.now() / 1000) + 600; const sid = req.sid || '-'; res.json({ ticket: `${req.me}.${exp}.${sid}.${ticketSig(req.me, exp, sid)}` }); });
 app.get('/api/stream', (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
   res.flushHeaders();
@@ -1067,6 +1174,7 @@ app.get('/api/stream', (req, res) => {
   if (!set) streams.set(req.me, (set = new Set()));
   // Ek bande ke zyada se zyada 8 khule connection (purana band)
   if (set.size >= 8) { const old = set.values().next().value; set.delete(old); old.end(); }
+  res.sid = req.sid; // device hataya to sirf us ka connection band
   set.add(res);
   req.on('close', () => { set.delete(res); if (!set.size && streams.get(req.me) === set) streams.delete(req.me); });
 });
@@ -1210,7 +1318,7 @@ app.post('/api/token', (req, res) => {
   const u = users.get(req.me);
   const tok = req.get('x-khata-token') || '';
   const left = tokenExp(tok) - Date.now() / 1000;
-  res.json({ token: left > 60 * 86400 ? tok : tokenFor(u) });
+  res.json({ token: left > 60 * 86400 ? tok : tokenFor(u, req.sid) });
 });
 app.post('/api/pin', async (req, res, next) => {
   try {
@@ -1227,7 +1335,7 @@ app.post('/api/pin', async (req, res, next) => {
     const updated = await store.users.update(u._id, { pinSalt: salt, pinHash: (await scryptA(newPin, salt)).toString('hex') });
     users.set(u._id, updated);
     pinLocked.delete(u._id);
-    res.json({ token: tokenFor(updated) });
+    res.json({ token: tokenFor(updated, req.sid) });
   } catch (e) { next(e); }
 });
 

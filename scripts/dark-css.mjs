@@ -67,6 +67,12 @@ const extra = `
 :root[data-theme="dark"] .hero .btn.light { background: rgba(255, 255, 255, 0.94); color: #0F3D33; }
 :root[data-theme="dark"] .install-card { color: var(--pine-2); }
 :root[data-theme="dark"] .install-card.notify { background: #1E2550; color: #AEB8FF; }
+:root[data-theme="dark"] .dev-count { background: linear-gradient(135deg, #1B1F3D, #171B27); border-color: #2A3060; }
+:root[data-theme="dark"] .dev-count b { color: #B8C0FF; }
+:root[data-theme="dark"] .dev-ic, :root[data-theme="dark"] .dev-cur { background: #1F2550; color: #AEB8FF; }
+:root[data-theme="dark"] .dev-dots i { background: #2A3060; } :root[data-theme="dark"] .dev-dots i.on { background: #7C8AFF; }
+:root[data-theme="dark"] .dev-app { background: #163A30; color: #7FE0BE; }
+:root[data-theme="dark"] .dev-events li { border-left-color: #7C8AFF; }
 :root[data-theme="dark"] .mm-link { background: linear-gradient(135deg, #1E1B3A, #171B27); border-color: #2E2A55; }
 :root[data-theme="dark"] .src-badge.kh { color: #7FE0BE; background: #163A30; }
 :root[data-theme="dark"] .share-row .entry-icon.m-share { background: #163A30; color: #7FE0BE; }

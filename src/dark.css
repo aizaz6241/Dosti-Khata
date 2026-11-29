@@ -159,11 +159,24 @@
 :root[data-theme="dark"] .set-row.del-acc { color: hsl(3 58% 67%); }
 :root[data-theme="dark"] .set-row.del-acc small { color: hsl(3 58% 67%); }
 :root[data-theme="dark"] .mm-link { border: 1px solid hsl(245 42% 19%); background: linear-gradient(135deg, hsl(248 42% 17%), hsl(218 42% 16%)); }
+:root[data-theme="dark"] .dev-count { background: linear-gradient(135deg, hsl(233 42% 17%), hsl(227 42% 16%)); border: 1px solid hsl(232 42% 19%); }
+:root[data-theme="dark"] .dev-count b { color: hsl(232 25% 76%); }
+:root[data-theme="dark"] .dev-dots i { background: hsl(231 42% 21%); }
+:root[data-theme="dark"] .dev-ic { background: hsl(233 42% 17%); color: hsl(234 53% 66%); }
+:root[data-theme="dark"] .dev-cur, :root[data-theme="dark"] .dev-app { background: hsl(231 42% 18%); color: hsl(234 53% 66%); }
+:root[data-theme="dark"] .dev-app { background: hsl(154 39% 19%); color: hsl(164 25% 77%); }
+:root[data-theme="dark"] .btn.danger-text { color: hsl(3 58% 67%); }
 
 :root[data-theme="dark"] .chip.ghost.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 :root[data-theme="dark"] .hero .btn.light { background: rgba(255, 255, 255, 0.94); color: #0F3D33; }
 :root[data-theme="dark"] .install-card { color: var(--pine-2); }
 :root[data-theme="dark"] .install-card.notify { background: #1E2550; color: #AEB8FF; }
+:root[data-theme="dark"] .dev-count { background: linear-gradient(135deg, #1B1F3D, #171B27); border-color: #2A3060; }
+:root[data-theme="dark"] .dev-count b { color: #B8C0FF; }
+:root[data-theme="dark"] .dev-ic, :root[data-theme="dark"] .dev-cur { background: #1F2550; color: #AEB8FF; }
+:root[data-theme="dark"] .dev-dots i { background: #2A3060; } :root[data-theme="dark"] .dev-dots i.on { background: #7C8AFF; }
+:root[data-theme="dark"] .dev-app { background: #163A30; color: #7FE0BE; }
+:root[data-theme="dark"] .dev-events li { border-left-color: #7C8AFF; }
 :root[data-theme="dark"] .mm-link { background: linear-gradient(135deg, #1E1B3A, #171B27); border-color: #2E2A55; }
 :root[data-theme="dark"] .src-badge.kh { color: #7FE0BE; background: #163A30; }
 :root[data-theme="dark"] .share-row .entry-icon.m-share { background: #163A30; color: #7FE0BE; }

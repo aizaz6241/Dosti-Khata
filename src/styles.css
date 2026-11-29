@@ -1418,3 +1418,6 @@ body[data-mode="dosti"] .acc-opt.add { border-color: #A9CDBE; }
 .entry.is-new { background: linear-gradient(90deg, color-mix(in srgb, var(--ok) 13%, transparent), transparent 70%); }
 .entry.is-new::after { content: 'Naya'; position: absolute; top: 8px; right: 12px; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #fff; background: var(--ok); padding: 2px 7px; border-radius: 99px; }
 .entry.is-new .entry-icon { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 55%, transparent); }
+.payer-pick.need .seg { box-shadow: 0 0 0 2px var(--due); animation: needp 1.6s ease-in-out infinite; }
+.payer-pick .field-label em { font-style: normal; color: var(--due); font-weight: 700; margin-left: 6px; }
+@keyframes needp { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--due) 35%, transparent); } }

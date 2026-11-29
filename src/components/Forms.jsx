@@ -116,7 +116,8 @@ export function ExpenseForm({ me, otherId, names, colors, initial, prefill, ai, 
   const [link, setLink] = useState(linkInit);
   const seed = initial || prefill;
   const initSplit = seed ? (['half', 'full', 'self', 'custom'].includes(seed.split) ? seed.split : 'custom') : 'half';
-  const [paidBy, setPaidBy] = useState(initial ? initial.paidBy : prefill ? prefill.paidBy : me);
+  // Naya kharcha: "kis ne diye" khud se chuna hua nahi (pehle "main ne" hota tha aur ghalti se reh jata tha)
+  const [paidBy, setPaidBy] = useState(initial ? initial.paidBy : prefill ? prefill.paidBy : '');
   const [amount, setAmount] = useState(seed?.amount ? String(seed.amount) : '');
   const [note, setNote] = useState(seed?.note || '');
   const [category, setCategory] = useState(seed?.category || 'sauda');
@@ -152,9 +153,9 @@ export function ExpenseForm({ me, otherId, names, colors, initial, prefill, ai, 
   return (
     <form className="form" onSubmit={submit}>
       <AiBanner ai={ai} />
-      <div className={'field' + flag(ai, 'payer')}>
-        <span className="field-label">Kis ne paise diye?</span>
-        <Segmented name="paidBy" value={paidBy} onChange={setPaidBy}
+      <div className={'field payer-pick' + (paidBy ? '' : ' need') + flag(ai, 'payer')}>
+        <span className="field-label">Kis ne paise diye? {!paidBy && <em>Pehle yeh chuno</em>}</span>
+        <Segmented name="paidBy" value={paidBy} onChange={(v) => { setPaidBy(v); if (split === 'self') setSplit('half'); }}
           options={[{ value: me, label: 'Main ne', color: colors[me] }, { value: otherId, label: `${other} ne`, color: colors[otherId] }]} />
       </div>
 
@@ -178,9 +179,10 @@ export function ExpenseForm({ me, otherId, names, colors, initial, prefill, ai, 
           {[
             { v: 'half', t: 'Dono ka, aadha-aadha', s: amt ? `${rs(amt / 2)} har ek` : 'Barabar baant' },
             { v: 'full', t: `Sirf ${debtorName}`, s: amt ? `Poore ${rs(amt)}` : 'Poori raqam' },
-            { v: 'self', t: `Sirf ${payerName}`, s: 'Hisaab par asar nahi' },
+            // "Sirf dene wale ka" dost ke khate mein nahi chahiye (woh apna kharcha hai, Mera Hisaab mein likho). Purani entry ho to dikhao.
+            initial?.split === 'self' && { v: 'self', t: `Sirf ${payerName}`, s: 'Hisaab par asar nahi' },
             { v: 'custom', t: 'Apni marzi', s: `${debtor === me ? 'Mera' : other + ' ka'} hissa likho` },
-          ].map((o) => (
+          ].filter(Boolean).map((o) => (
             <button type="button" key={o.v} className={'split-opt' + (split === o.v ? ' on' : '')} onClick={() => setSplit(o.v)} aria-pressed={split === o.v}>
               <strong>{o.t}</strong>
               <small>{o.s}</small>

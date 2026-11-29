@@ -3,7 +3,7 @@ import { t_ } from '../i18n.js';
 import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { InstBadge } from './AccountForm';
-import { Plus, ArrowUpRight, ArrowDownLeft, ArrowLeftRight, HandCoins, ChevronRight, FileDown, TrendingDown, TrendingUp, Lock, Search, X, MessageCircle, PiggyBank, Users, Flame, Gauge, Target, RefreshCw, Eye, EyeOff, Minus } from 'lucide-react';
+import { Plus, ArrowUpRight, ArrowDownLeft, ArrowLeftRight, HandCoins, ChevronRight, FileDown, TrendingDown, TrendingUp, Lock, Search, X, MessageCircle, PiggyBank, Users, Flame, Gauge, Target, RefreshCw, Eye, EyeOff, Minus, Sparkles } from 'lucide-react';
 import { idOf, toPKR } from '../../server/money.js';
 import { dayLabel, monthName, monthShort, shortDay, thisMonth, timeLabel, today, LS } from '../lib';
 import PeriodBar from './PeriodBar';
@@ -363,7 +363,7 @@ export function MeraAccounts({ mine, balances, worth, rates, live, owedToMe = 0,
 
 /* ---------------- Analytics ---------------- */
 const inPKR = (t, accounts, rates) => toPKR(Math.abs(t.amount), accounts.find((a) => idOf(a) === t.accountId)?.currency || t.currency || 'PKR', rates);
-export function MeraAnalytics({ mine, period, setPeriod, onPick, reportRange, reportFor, budget, catBudgets = {}, onBudget, otherName, onPdf, minDate, coach, me, online, onAccounts, allTx = [] }) {
+export function MeraAnalytics({ mine, period, setPeriod, onPick, reportRange, reportFor, budget, catBudgets = {}, onBudget, otherName, onPdf, minDate, coach, me, online, onAccounts, onManager, allTx = [] }) {
   const r = reportRange(period);
   // Dost ko khata chukane ke paise (adaigi) kharcha nahi: asal kharcha categories mein pehle hi gina ja chuka
   const settled = useMemo(() => Math.round(allTx.filter((x) => x.synthetic && x.type === 'khata_out' && x.khataType === 'payment' && x.date >= r.from && x.date <= r.to).reduce((a, x) => a + (Number(x.amount) || 0), 0)), [allTx, r.from, r.to]);
@@ -409,7 +409,13 @@ export function MeraAnalytics({ mine, period, setPeriod, onPick, reportRange, re
   return (
     <div className="screen">
       <header className="page-head"><h1>{t_("Analytics")}</h1></header>
-      {coach && <MoneyManager coach={coach} me={me} online={online} onBudget={onBudget} onAccounts={onAccounts} />}
+      {coach && onManager && (
+        <button className="mm-link" onClick={onManager}>
+          <span className="mm-link-ic"><Sparkles size={18} /></span>
+          <span className="mm-link-t"><b>{t_("Money Manager")}</b><small>{t_("Hafte ka hisaab, plan aur mashwara")}</small></span>
+          <ChevronRight size={18} />
+        </button>
+      )}
       <h2 className="sec-title">{t_("Kisi bhi muddat ka hisaab")}</h2>
       <PeriodBar period={period} setPeriod={setPeriod} onPick={onPick} />
 
@@ -417,7 +423,7 @@ export function MeraAnalytics({ mine, period, setPeriod, onPick, reportRange, re
         <div className="a-big">
           <span>{t_("Kharcha")}</span>
           <motion.b key={r.spent} initial={{ opacity: 0.3, y: 6 }} animate={{ opacity: 1, y: 0 }}>{money(r.spent)}</motion.b>
-          {r.change != null && <em className={r.change > 0 ? 'up' : 'down'}>{r.change > 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />} {Math.abs(r.change)}% {r.change > 0 ? 'zyada' : 'kam'}{' '}{t_("pichli dafa se")}</em>}
+          {r.change != null && <em className={r.change > 0 ? 'up' : 'down'}>{r.change > 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />} {Math.abs(r.change)}% {r.change > 0 ? t_("zyada") : t_("kam")}{' '}{t_("pichli dafa se")}</em>}
         </div>
         <div className="mstats">
           <div><span>{t_("Aamdani")}</span><b className="pos">{money(r.income)}</b></div>

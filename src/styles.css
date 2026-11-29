@@ -1456,3 +1456,11 @@ html[data-lang="ur"] small, html[data-lang="ur"] .muted { line-height: 1.55; }
 .kl-row .kl-pin { color: var(--muted); margin-left: 6px; flex: none; transform: rotate(35deg); }
 .kl-row.pinned { background: linear-gradient(90deg, rgba(31, 122, 98, 0.06), transparent 60%), var(--surface); }
 .kl-hint { display: flex; align-items: center; justify-content: center; gap: 4px; margin: 10px 0 0; font-size: 11.5px; color: var(--muted); grid-column: 1 / -1; }
+
+/* Analytics se Money Manager ka rasta */
+.mm-link { display: flex; align-items: center; gap: 12px; width: 100%; margin: 4px 0 18px; padding: 14px 16px; border-radius: 18px; border: 1px solid #E3E1F7; background: linear-gradient(135deg, #F1EFFF, #F7FAFF); color: var(--ink); text-align: left; }
+.mm-link-ic { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: #4F46E5; color: #fff; flex: none; }
+.mm-link-t { flex: 1; display: grid; gap: 2px; }
+.mm-link-t b { font-size: 15px; }
+.mm-link-t small { font-size: 12.5px; color: var(--muted); }
+.mm-page .mm-title { display: none; }

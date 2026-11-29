@@ -10,6 +10,7 @@ import { MeraHome, MeraAccounts, MeraAnalytics, MeraPeople, MeraTxns, AccountDet
 import RangePicker from './mine/RangePicker';
 import { periodOf, periodLabel, shiftPeriod } from './mine/period';
 import AccountLink from './mine/AccountLink';
+import MoneyManager from './mine/MoneyManager';
 import ModeSwitch from './components/ModeSwitch';
 import { TxnForm, AccountForm, ContactForm, RatesForm } from './mine/forms';
 import { setCustomCats } from './mine/meta';
@@ -232,7 +233,7 @@ export default function App() {
   }, [sync.mine, sync.queue, me, meraMonth, live, allRows, khataList, dayKey]);
 
   // Money Manager ka hisaab: sirf jab Analytics ya Budget khula ho (phone par, server par kuch nahi)
-  const coach = useMemo(() => (mode === 'mera' && ['analytics', 'budget'].includes(tab)
+  const coach = useMemo(() => (mode === 'mera' && ['analytics', 'budget', 'manager'].includes(tab)
     ? buildCoach({ mine: mera.mine, spend: mera.spend, rates: mera.rates, balances: mera.balances, owedToMe: mera.owedToMe, iOwe: mera.iOwe, t: dayKey })
     : null), [mode, tab, mera, dayKey]);
   // Jin dosti khaton mein aap ne dene hain (khata chukao)
@@ -662,7 +663,13 @@ export default function App() {
       onEdit={() => setSheet({ kind: 'budget' })} onSuggest={(sg) => setSheet({ kind: 'budget', suggest: sg })} onSavePrefs={(b, msg) => savePrefs(b, msg)} onAccounts={() => setTab('accounts')} />,
     analytics: <MeraAnalytics {...mcommon} period={aPeriod} setPeriod={setAPeriod} onPick={() => pickRange(aPeriod, setAPeriod)} reportRange={mera.reportRange} reportFor={mera.reportFor}
       budget={mera.budget} catBudgets={mera.catBudgets} onBudget={() => setTab('budget')} minDate={mera.minDate} onPdf={(p) => setSheet({ kind: 'pdf', period: p })}
-      coach={coach} me={me} online={sync.online} onAccounts={() => setTab('accounts')} allTx={mera.allTx} />,
+      coach={coach} me={me} online={sync.online} onAccounts={() => setTab('accounts')} onManager={() => setTab('manager')} allTx={mera.allTx} />,
+    manager: coach && (
+      <div className="screen mm-page">
+        <header className="page-head"><h1>{t_("Money Manager")}</h1><p className="muted">{t_("Har hafte aap ke paison ka hisaab aur agla qadam")}</p></header>
+        <MoneyManager coach={coach} me={me} online={sync.online} onBudget={() => setTab('budget')} onAccounts={() => setTab('accounts')} />
+      </div>
+    ),
     people: <MeraPeople {...mcommon} people={mera.people} dostKhate={khataList} me={me} onOpenContact={(c) => setSheet({ kind: 'contact', row: c })} onNewContact={() => setSheet({ kind: 'contact-edit' })} onOpenShared={goShared} />,
   };
 
@@ -789,7 +796,7 @@ export default function App() {
           [t_("Analytics"), t_("Charts aur hisaab"), BarChart3, () => go('analytics'), 'm-mv2'],
           [t_("PDF report"), t_("Kisi bhi muddat ki"), FileDown, () => setSheet({ kind: 'pdf', period: tPeriod }), 'm-out'],
           [t_("Budget"), mera.budget ? t_("Rs {0} mahina", Math.round(mera.budget).toLocaleString('en-PK')) : t_("Kharche ki had"), Target, () => go('budget'), 'm-in'],
-          [t_("Money Manager"), t_("Hafte ka hisaab, plan"), Sparkles, () => go('analytics'), 'm-mv'],
+          [t_("Money Manager"), t_("Hafte ka hisaab, plan"), Sparkles, () => go('manager'), 'm-mv'],
           [t_("Currency rate"), t_("USDT, dollar"), Coins, () => setSheet({ kind: 'rates' }), 'm-mv'],
           [t_("Backup"), t_("Phone mein save"), ShieldCheck, () => setSheet({ kind: 'backup' }), 'm-in'],
           member && [t_("Business payout"), t_("Khud aamdani"), Link2, () => setSheet({ kind: 'payout' }), 'm-mv2'],
@@ -1054,7 +1061,7 @@ export default function App() {
     { id: 'txns', label: t_("Len-den"), icon: ListOrdered },
     { id: 'plus' },
     { id: 'accounts', label: t_("Accounts"), icon: Landmark },
-    { id: 'more', label: t_("More"), icon: Grip, active: ['analytics', 'people', 'budget'].includes(tab) },
+    { id: 'more', label: t_("More"), icon: Grip, active: ['analytics', 'people', 'budget', 'manager'].includes(tab) },
   ];
 
   return (

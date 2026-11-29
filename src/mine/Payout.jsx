@@ -47,7 +47,9 @@ export default function PayoutSheet({ accounts, say }) {
       )}
       {st.active && (
         <div className="dev">
-          <span className="field-label">Apne software ke developer ke liye</span>
+          <details className="dev-more" open={!!key}>
+          <summary>Developer ke liye tareeqa (API)</summary>
+          <div>
           <p className="hint">Payout record hote hi ye request bhejo (HTTPS POST):</p>
           <code className="code" onClick={() => copy(url)}>POST {url}</code>
           <code className="code">Authorization: Bearer {key || 'dk_...(aap ki key)'}{'\n'}Content-Type: application/json</code>
@@ -57,6 +59,8 @@ export default function PayoutSheet({ accounts, say }) {
           <code className="code pre">{revSample}</code>
           <p className="hint">Server jagao: <b>GET {location.origin}/api/hook/health</b>. Haal dekho: <b>GET {url}/&lt;id&gt;</b> (key ke saath). Check ke liye body mein <b>"test": true</b> (save nahi hota).</p>
           <button type="button" className="btn ghost wide" onClick={() => copy(`curl -X POST ${url} -H "Authorization: Bearer ${key || 'KEY'}" -H "Content-Type: application/json" -d '${JSON.stringify(JSON.parse(sample))}'`)}><Copy size={16} /> Poori misaal (curl) copy karo</button>
+          </div>
+          </details>
           <div className="form-actions">
             <button type="button" className="btn danger" disabled={busy} onClick={off}><Trash2 size={16} /> Connection band karo</button>
             {!key && <button type="button" className="btn ghost" disabled={busy} onClick={() => setSt({ ...st, active: false })}><KeyRound size={16} /> Key badlo (purani foran band)</button>}

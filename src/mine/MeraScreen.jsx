@@ -1,13 +1,15 @@
 // "Mera Hisaab": apna paisa, apna kharcha, logon ka khata. Sirf aap ko dikhta hai.
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Plus, ArrowUpRight, ArrowDownLeft, ArrowLeftRight, HandCoins, ChevronRight, FileDown, TrendingDown, TrendingUp, Lock, Search, X, MessageCircle, PiggyBank, Users, Flame, Gauge, Target, RefreshCw } from 'lucide-react';
+import { Plus, ArrowUpRight, ArrowDownLeft, ArrowLeftRight, HandCoins, ChevronRight, FileDown, TrendingDown, TrendingUp, Lock, Search, X, MessageCircle, PiggyBank, Users, Flame, Gauge, Target, RefreshCw, Eye, EyeOff } from 'lucide-react';
 import { idOf, toPKR } from '../../server/money.js';
-import { dayLabel, monthName, monthShort, shortDay, thisMonth, timeLabel, today } from '../lib';
+import { dayLabel, monthName, monthShort, shortDay, thisMonth, timeLabel, today, LS } from '../lib';
 import PeriodBar from './PeriodBar';
-import { Donut, Bars, PaceLine, CAT_COLORS, OTHER_COLOR } from './charts';
+import { Donut, Bars, PaceLine, Ring, CAT_COLORS, OTHER_COLOR } from './charts';
+export { Ring };
 import { buckets, fmtDay, periodOf, isCurrent, addDays, daysBetween, weekday, WD } from './period';
 import { catMeta, catInfo, kindMeta, money, EXPENSE, INCOME, KINDS, TYPES } from './meta';
+import MoneyManager from './MoneyManager';
 
 export function TxnRow({ t, accounts, contacts, onOpen, i = 0, otherName = 'Dost' }) {
   const m = catMeta(t);
@@ -100,20 +102,6 @@ function EmptyMera({ onNewAccount, otherName }) {
 
 /* ---------------- Budget ring + category budgets ---------------- */
 const level = (spent, lim) => (spent > lim ? 'over' : spent > lim * 0.8 ? 'warn' : 'ok');
-export function Ring({ pct, size = 112, stroke = 11, children, tone }) {
-  const r = (size - stroke) / 2; const c = 2 * Math.PI * r;
-  return (
-    <div className="ring" style={{ width: size, height: size }}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-        <circle cx={size / 2} cy={size / 2} r={r} className="ring-bg" strokeWidth={stroke} />
-        <motion.circle cx={size / 2} cy={size / 2} r={r} className={'ring-fg ' + tone} strokeWidth={stroke} strokeLinecap="round"
-          strokeDasharray={c} initial={{ strokeDashoffset: c }} animate={{ strokeDashoffset: c * (1 - Math.min(1, pct)) }} transition={{ duration: 0.9, ease: [0.2, 0.8, 0.2, 1] }}
-          transform={`rotate(-90 ${size / 2} ${size / 2})`} />
-      </svg>
-      <div className="ring-in">{children}</div>
-    </div>
-  );
-}
 export function CatBudgetList({ catBudgets, byCat, max = 99 }) {
   const rows = Object.entries(catBudgets || {}).map(([id, lim]) => ({ id, lim, spent: byCat[id] || 0, c: catInfo(id) }))
     .sort((a, b) => b.spent / b.lim - a.spent / a.lim).slice(0, max);
@@ -176,7 +164,7 @@ function BudgetHome({ report, budget, catBudgets, otherName, onGo, onBudget }) {
 }
 
 /* ---------------- Home ---------------- */
-export function MeraHome({ mine, allTx, balances, report, worth, owedToMe, iOwe, rates, live, otherName, budget, catBudgets, onBudget, onRefresh, onAdd, onOpenAccount, onOpenTxn, onNewAccount, onRates, onAll, onGo }) {
+export function MeraHome({ mine, allTx, balances, report, worth, owedToMe, iOwe, rates, live, otherName, budget, catBudgets, onBudget, onRefresh, onAdd, onOpenAccount, onOpenTxn, onNewAccount, onRates, onAll, onGo, onSettle }) {
   const accounts = mine.accounts.filter((a) => !a.archived);
   const recent = useMemo(() => [...allTx].sort(sortTx).slice(0, 8), [allTx]);
   const [spin, setSpin] = useState(false); // hooks hamesha return se pehle
@@ -196,6 +184,8 @@ export function MeraHome({ mine, allTx, balances, report, worth, owedToMe, iOwe,
           <button onClick={() => onGo('people')}><span>Logon par</span><b>{money(owedToMe)}</b></button>
           <button onClick={() => onGo('people')}><span>Aap par</span><b>{money(iOwe)}</b></button>
         </div>
+        {(owedToMe > 0 || iOwe > 0) && <p className="hero-net">Asal maaliyat (len-den mila kar): <b>{money(Math.round(worth.pkr + owedToMe - iOwe))}</b></p>}
+        {onSettle && <button className="hero-link" onClick={onSettle}><HandCoins size={14} /> Dost ka khata chukao</button>}
         <div className="quick4 colored">
           {[
             ['expense', 'Kharcha', ArrowUpRight, 'q-out'], ['income', 'Aamdani', ArrowDownLeft, 'q-in'], ['transfer', 'Transfer', ArrowLeftRight, 'q-mv'], ['lend', 'Qarz', HandCoins, 'q-loan'],
@@ -231,35 +221,94 @@ export function MeraHome({ mine, allTx, balances, report, worth, owedToMe, iOwe,
 }
 
 /* ---------------- Accounts ---------------- */
-export function MeraAccounts({ mine, balances, worth, rates, live, otherName, onOpenAccount, onNewAccount, onRates, onAdd }) {
+export const PURPOSES = [
+  { id: 'daily', label: 'Roz ka', short: '' },
+  { id: 'savings', label: 'Bachat', short: 'Bachat' },
+  { id: 'emergency', label: 'Emergency fund', short: 'Emergency' },
+  { id: 'invest', label: 'Invest', short: 'Invest' },
+];
+const KIND_COL = { cash: '#15925C', bank: '#3442B8', wallet: '#C2410C', crypto: '#D4931A', other: '#7C3AED' };
+export function MeraAccounts({ mine, balances, worth, rates, live, owedToMe = 0, iOwe = 0, allTx = [], onOpenAccount, onNewAccount, onRates, onAdd, onRestore, onGo }) {
+  const [hide, setHide] = useState(() => !!LS.get('khata.hideAmt'));
+  const [showOld, setShowOld] = useState(false);
   const accounts = mine.accounts.filter((a) => !a.archived);
-  if (!accounts.length) return <EmptyMera onNewAccount={onNewAccount} otherName={otherName} />;
-  const groups = KINDS.map((k) => ({ k, list: accounts.filter((a) => (kindMeta(a.kind).id) === k.id) })).filter((g) => g.list.length);
+  const archived = mine.accounts.filter((a) => a.archived);
+  const t = today(); const mk = t.slice(0, 7);
+  // Is mahine har account mein kitna aaya / gaya (transfer bhi)
+  const flow = useMemo(() => {
+    const f = {};
+    const add = (id, k, v) => { if (!id) return; f[id] = f[id] || { in: 0, out: 0 }; f[id][k] += v; };
+    for (const x of allTx) {
+      if (x.reversed || !String(x.date).startsWith(mk)) continue;
+      const a = Number(x.amount) || 0;
+      if (x.type === 'transfer') { add(x.accountId, 'out', a); add(x.toAccountId, 'in', Number(x.toAmount ?? a) || 0); continue; }
+      if (x.type === 'adjust') { add(x.accountId, a >= 0 ? 'in' : 'out', Math.abs(a)); continue; }
+      const sign = TYPES[x.type]?.sign;
+      if (sign > 0) add(x.accountId, 'in', a); else if (sign < 0) add(x.accountId, 'out', a);
+    }
+    return f;
+  }, [allTx, mk]);
+  if (!accounts.length && !archived.length) return <EmptyMera onNewAccount={onNewAccount} />;
+  const H = (v, cur) => (hide ? '••••' : money(v, cur));
+  const pkrOf = (a) => { const b = balances[idOf(a)] || 0; return a.currency === 'PKR' ? b : toPKR(b, a.currency, rates); };
+  const net = Math.round(worth.pkr + owedToMe - iOwe);
+  const kinds = KINDS.map((k) => {
+    const list = accounts.filter((a) => kindMeta(a.kind).id === k.id);
+    return { k, list, total: list.reduce((s, a) => s + Math.max(0, pkrOf(a) ?? 0), 0) };
+  }).filter((g) => g.list.length);
+  const pos = kinds.reduce((s, g) => s + g.total, 0) || 1;
+  const toggle = () => { setHide(!hide); LS.set('khata.hideAmt', !hide); };
   return (
-    <div className="screen">
+    <div className="screen accs">
       <header className="page-head row">
-        <div><h1>Accounts</h1><p className="muted">Kul {money(worth.pkr)}{Object.keys(worth.unconverted).length ? ' + ' + Object.entries(worth.unconverted).map(([c, v]) => money(v, c)).join(', ') : ''}</p></div>
-        <button className="btn ghost small-g" onClick={() => onAdd('transfer')}><ArrowLeftRight size={16} /> Transfer</button>
+        <div><h1>Accounts</h1><p className="muted">{accounts.length} account{accounts.length === 1 ? '' : 's'}</p></div>
+        <button className="icon-btn ghost-i" onClick={toggle} aria-label={hide ? 'Raqam dikhao' : 'Raqam chhupao'}>{hide ? <EyeOff size={19} /> : <Eye size={19} />}</button>
       </header>
+
+      <section className="acc-sum">
+        <span className="acc-sum-l">Asal maaliyat</span>
+        <b className="acc-sum-v">{H(net)}</b>
+        <small className="acc-sum-s">Accounts + jo logon se milne − jo aap ne dene</small>
+        <div className="acc-sum-row">
+          <div><span>Accounts mein</span><b>{H(worth.pkr)}</b></div>
+          <button onClick={() => onGo?.('people')}><span>Milne hain</span><b className="pos">{H(owedToMe)}</b></button>
+          <button onClick={() => onGo?.('people')}><span>Dene hain</span><b className="negl">{H(iOwe)}</b></button>
+        </div>
+        {kinds.filter((g) => g.total > 0).length > 1 && (
+          <>
+            <div className="acc-split">{kinds.filter((g) => g.total > 0).map((g) => <motion.i key={g.k.id} style={{ background: KIND_COL[g.k.id] }} initial={{ width: 0 }} animate={{ width: (g.total / pos) * 100 + '%' }} transition={{ duration: 0.7 }} />)}</div>
+            <div className="acc-split-l">{kinds.filter((g) => g.total > 0).map((g) => <span key={g.k.id}><i style={{ background: KIND_COL[g.k.id] }} />{g.k.label} {Math.round((g.total / pos) * 100)}%</span>)}</div>
+          </>
+        )}
+        {Object.keys(worth.unconverted).length > 0 && <button className="hero-link" onClick={onRates}>{Object.entries(worth.unconverted).map(([c, v]) => money(v, c)).join(', ')} ka rate nahi: likho</button>}
+      </section>
+
+      <div className="acc-actions">
+        <button onClick={() => onAdd('transfer')}><ArrowLeftRight size={17} /> Transfer</button>
+        <button onClick={onNewAccount}><Plus size={17} /> Naya account</button>
+      </div>
       <RateLine accounts={accounts} rates={rates} live={live} prefs={mine.prefs} onRates={onRates} />
-      {groups.map(({ k, list }) => (
+
+      {kinds.map(({ k, list }) => (
         <section key={k.id} className="acc-group">
-          <h3>{k.label}</h3>
-          <div className="entries">
-            {list.map((a) => {
+          <h3><span>{k.label}</span><span>{H(list.reduce((s, a) => s + (pkrOf(a) ?? 0), 0))}</span></h3>
+          <div className="ac-cards">
+            {list.map((a, i) => {
               const K = kindMeta(a.kind).icon; const b = balances[idOf(a)] || 0;
               const pkr = a.currency !== 'PKR' ? toPKR(b, a.currency, rates) : null;
-              const share = worth.pkr > 0 ? Math.max(0, Math.min(100, ((pkr ?? (a.currency === 'PKR' ? b : 0)) / worth.pkr) * 100)) : 0;
+              const f = flow[idOf(a)];
+              const pur = PURPOSES.find((p) => p.id === a.purpose && p.short);
               return (
-                <motion.button key={idOf(a)} className="entry acc-line" whileTap={{ scale: 0.98 }} onClick={() => onOpenAccount(a)}>
-                  <span className={'entry-icon acc-ic k-' + (a.kind || 'other')}><K size={18} /></span>
-                  <span className="entry-main">
-                    <span className="entry-title">{a.name}</span>
-                    <span className="acc-share"><motion.i initial={{ width: 0 }} animate={{ width: share + '%' }} /></span>
+                <motion.button key={idOf(a)} className={'ac-card k-' + (a.kind || 'other')} whileTap={{ scale: 0.98 }} onClick={() => onOpenAccount(a)}
+                  initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}>
+                  <span className="acc-ic"><K size={19} /></span>
+                  <span className="ac-card-m">
+                    <span className="ac-card-n">{a.name}{pur && <em className={'pur ' + pur.id}>{pur.short}</em>}{a.currency !== 'PKR' && <em className="pur cur">{a.currency}</em>}</span>
+                    <span className="ac-card-f">{f ? <>{f.in > 0 && <i className="pos">+{H(f.in, a.currency).replace('Rs ', '')}</i>}{f.out > 0 && <i className="neg">−{H(f.out, a.currency).replace('Rs ', '')}</i>}<small>is mahine</small></> : <small>Is mahine koi len-den nahi</small>}</span>
                   </span>
-                  <span className="entry-side">
-                    <span className={'entry-amt' + (b < 0 ? ' theirs' : '')}>{money(b, a.currency)}</span>
-                    {pkr != null && <span className="entry-sub">≈ {money(pkr)}</span>}
+                  <span className="ac-card-b">
+                    <b className={b < 0 ? 'neg' : ''}>{H(b, a.currency)}</b>
+                    {pkr != null ? <small>≈ {H(pkr)}</small> : a.currency !== 'PKR' ? <small>rate nahi</small> : null}
                   </span>
                 </motion.button>
               );
@@ -267,15 +316,28 @@ export function MeraAccounts({ mine, balances, worth, rates, live, otherName, on
           </div>
         </section>
       ))}
-      <button className="btn ghost wide acc-new" onClick={onNewAccount}><Plus size={18} /> Naya account</button>
+
+      {archived.length > 0 && (
+        <section className="acc-group">
+          <button className="ac-old-t" onClick={() => setShowOld(!showOld)}>Band accounts ({archived.length}) <ChevronRight size={15} className={showOld ? 'rot' : ''} /></button>
+          {showOld && <div className="ac-cards">{archived.map((a) => (
+            <div key={idOf(a)} className="ac-card old">
+              <span className="ac-card-m"><span className="ac-card-n">{a.name}</span><small>Purana hisaab mehfooz hai</small></span>
+              <button className="btn ghost small-g" onClick={() => onRestore?.(a)}>Wapas kholo</button>
+            </div>
+          ))}</div>}
+        </section>
+      )}
     </div>
   );
 }
 
 /* ---------------- Analytics ---------------- */
 const inPKR = (t, accounts, rates) => toPKR(Math.abs(t.amount), accounts.find((a) => idOf(a) === t.accountId)?.currency || t.currency || 'PKR', rates);
-export function MeraAnalytics({ mine, period, setPeriod, onPick, reportRange, reportFor, budget, catBudgets = {}, onBudget, otherName, onPdf, minDate }) {
+export function MeraAnalytics({ mine, period, setPeriod, onPick, reportRange, reportFor, budget, catBudgets = {}, onBudget, otherName, onPdf, minDate, coach, me, online, onAccounts, allTx = [] }) {
   const r = reportRange(period);
+  // Dost ko khata chukane ke paise (adaigi) kharcha nahi: asal kharcha categories mein pehle hi gina ja chuka
+  const settled = useMemo(() => Math.round(allTx.filter((x) => x.synthetic && x.type === 'khata_out' && x.khataType === 'payment' && x.date >= r.from && x.date <= r.to).reduce((a, x) => a + (Number(x.amount) || 0), 0)), [allTx, r.from, r.to]);
   const t = today();
   const bk = useMemo(() => buckets(period, minDate), [period, minDate]);
   const bars = bk.map((b) => {
@@ -305,7 +367,8 @@ export function MeraAnalytics({ mine, period, setPeriod, onPick, reportRange, re
   }, [r.byDay]);
   const isMonth = period.kind === 'month'; const cur = isCurrent(period);
   const dayIdx = cur ? daysBetween(r.from, t) : r.days; const left = r.days - dayIdx;
-  const projection = cur && dayIdx > 2 ? Math.round((r.spent / dayIdx) * r.days) : null;
+  // Is mahine ka andaza Money Manager wala (pakke kharche ek dafa ginta hai), warna seedhi raftar
+  const projection = isMonth && cur && coach ? coach.month.projected : cur && dayIdx > 2 ? Math.round((r.spent / dayIdx) * r.days) : null;
   const trend = useMemo(() => {
     const out = []; const base = new Date(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1, 1);
     for (let i = 5; i >= 0; i--) { const x = new Date(base.getFullYear(), base.getMonth() - i, 1); const k = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; const rr = reportFor(k); out.push({ k, spent: rr.spent, income: rr.income }); }
@@ -317,6 +380,8 @@ export function MeraAnalytics({ mine, period, setPeriod, onPick, reportRange, re
   return (
     <div className="screen">
       <header className="page-head"><h1>Analytics</h1></header>
+      {coach && <MoneyManager coach={coach} me={me} online={online} onBudget={onBudget} onAccounts={onAccounts} />}
+      <h2 className="sec-title">Kisi bhi muddat ka hisaab</h2>
       <PeriodBar period={period} setPeriod={setPeriod} onPick={onPick} />
 
       <section className="panel a-sum">
@@ -334,7 +399,8 @@ export function MeraAnalytics({ mine, period, setPeriod, onPick, reportRange, re
           {topCat && <p><Flame size={16} /> Sab se zyada <b>{catInfo(topCat[0]).label}</b> par: {Math.round((topCat[1] / r.spent) * 100)}%</p>}
           {r.income > 0 && <p><PiggyBank size={16} /> Aamdani ka <b>{Math.round((r.saved / r.income) * 100)}%</b> {r.saved >= 0 ? 'bacha' : 'zyada kharch hua'}</p>}
           {projection != null && <p><Gauge size={16} /> Is raftar se {isMonth ? 'mahina' : 'ye muddat'} <b>{money(projection)}</b> par khatam hogi</p>}
-          {r.khata > 0 && <p><Users size={16} /> Is mein {otherName} wale khate ka hissa <b>{money(r.khata)}</b></p>}
+          {r.khata > 0 && <p><Users size={16} /> Is mein {otherName ? `${otherName} wale khate` : 'dosti khaton'} ka aap ka hissa <b>{money(r.khata)}</b>, apni apni category mein</p>}
+          {settled > 0 && <p><HandCoins size={16} /> Doston ko khata chukane ke {money(settled)} kharche mein nahi gine (warna do dafa ginte)</p>}
         </div>
       </section>
 

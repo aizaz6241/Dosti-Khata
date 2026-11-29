@@ -118,3 +118,19 @@ export function PaceLine({ now, prev, limit, labels }) {
     </div>
   );
 }
+
+/* ---------- Ring (kitna istemal hua) ---------- */
+export function Ring({ pct, size = 112, stroke = 11, children, tone }) {
+  const r = (size - stroke) / 2; const c = 2 * Math.PI * r;
+  return (
+    <div className="ring" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <circle cx={size / 2} cy={size / 2} r={r} className="ring-bg" strokeWidth={stroke} />
+        <motion.circle cx={size / 2} cy={size / 2} r={r} className={'ring-fg ' + tone} strokeWidth={stroke} strokeLinecap="round"
+          strokeDasharray={c} initial={{ strokeDashoffset: c }} animate={{ strokeDashoffset: c * (1 - Math.min(1, pct)) }} transition={{ duration: 0.9, ease: [0.2, 0.8, 0.2, 1] }}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`} />
+      </svg>
+      <div className="ring-in">{children}</div>
+    </div>
+  );
+}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Home as HomeIcon, BookOpen, BarChart3, Plus, Receipt, ArrowUpRight, LogOut, KeyRound, Smartphone, HandCoins, Bell, BellOff, RefreshCw, History, Mic, ArrowDownLeft, ArrowLeftRight, CalendarDays, Landmark, Users, Undo2, Grip, ListOrdered, FileDown, Target, Coins, UserRound, ShieldCheck, Link2, Download, AtSign, Pencil, Lock as LockIcon, LockOpen, CloudUpload, BadgeCheck, ChevronLeft, UserPlus } from 'lucide-react';
+import { Home as HomeIcon, BookOpen, BarChart3, Plus, Receipt, ArrowUpRight, LogOut, KeyRound, Smartphone, HandCoins, Bell, BellOff, RefreshCw, History, Mic, ArrowDownLeft, ArrowLeftRight, CalendarDays, Landmark, Users, Undo2, Grip, ListOrdered, FileDown, Target, Coins, UserRound, ShieldCheck, Link2, Download, AtSign, Pencil, Lock as LockIcon, LockOpen, CloudUpload, BadgeCheck, ChevronLeft, ChevronRight, UserPlus, Sparkles } from 'lucide-react';
 import { api, LS, thisMonth, haptic, nowTime, today } from './lib';
 import { computeLedger, monthStats } from '../server/ledger.js';
 import { useKhata, applyQueue, applyMine, newId } from './sync';
@@ -13,6 +13,8 @@ import ModeSwitch from './components/ModeSwitch';
 import { TxnForm, AccountForm, ContactForm, RatesForm } from './mine/forms';
 import { setCustomCats } from './mine/meta';
 import BudgetForm from './mine/BudgetForm';
+import BudgetPage from './mine/BudgetPage';
+import { buildCoach } from './mine/coach';
 import BackupSheet, { buildBackup, saveBackup, backupCfg, isIOS, BK } from './mine/Backup';
 import PayoutSheet from './mine/Payout';
 import { usePush } from './push';
@@ -83,7 +85,7 @@ export default function App() {
   const pushRef = useRef(null);
   const logout = useCallback(() => {
     pushRef.current?.disable?.().catch?.(() => {});
-    ['khata.token', 'khata.rows', 'khata.me', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.profile', 'khata.gHide', 'khata.khatas', 'khata.requests', 'khata.active', 'khata.seenK', 'khata.sync'].forEach(LS.del);
+    ['khata.token', 'khata.rows', 'khata.me', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.profile', 'khata.gHide', 'khata.khatas', 'khata.requests', 'khata.active', 'khata.seenK', 'khata.sync', 'khata.coach', 'khata.coachTry'].forEach(LS.del);
     clearAppLock(); setLockOn(false); setLocked(false); setActiveKRaw(null);
     setToken(null); setMe(null); setProfile(null);
   }, []);
@@ -203,6 +205,13 @@ export default function App() {
     const catBudgets = mine.prefs?.catBudgets || {};
     return { mine, rates, balances, people, worth, owedToMe, iOwe, allTx, spend, linkOf, reportFor, reportRange, minDate, budget, catBudgets, report: reportFor(meraMonth) };
   }, [sync.mine, sync.queue, me, meraMonth, live, allRows, khataList, dayKey]);
+
+  // Money Manager ka hisaab: sirf jab Analytics ya Budget khula ho (phone par, server par kuch nahi)
+  const coach = useMemo(() => (mode === 'mera' && ['analytics', 'budget'].includes(tab)
+    ? buildCoach({ mine: mera.mine, spend: mera.spend, rates: mera.rates, balances: mera.balances, owedToMe: mera.owedToMe, iOwe: mera.iOwe, t: dayKey })
+    : null), [mode, tab, mera, dayKey]);
+  // Jin dosti khaton mein aap ne dene hain (khata chukao)
+  const dueKhate = khataList.filter((k) => k.type !== 'group' && k.dene > 0.5);
 
   // Khud backup: waqt ho gaya to Android par file khud save, iPhone par ek tap wala card
   const [backupDue, setBackupDue] = useState(false);
@@ -348,7 +357,7 @@ export default function App() {
     setBusy(true);
     try {
       const r = await api('/auth/google', { method: 'POST', body: { credential } });
-      ['khata.rows', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.gHide', 'khata.khatas', 'khata.requests', 'khata.active', 'khata.seenK', 'khata.sync'].forEach(LS.del);
+      ['khata.rows', 'khata.activity', 'khata.seenAct', 'khata.mine', 'khata.lastAcc', 'khata.gHide', 'khata.khatas', 'khata.requests', 'khata.active', 'khata.seenK', 'khata.sync', 'khata.coach', 'khata.coachTry'].forEach(LS.del);
       clearAppLock();
       applyLogin(r);
       location.reload();
@@ -570,9 +579,13 @@ export default function App() {
     return n;
   };
   const pickRange = (value, onApply) => setSheet({ kind: 'range', value, onApply });
-  const prefsBase = { rates: mera.mine.prefs?.rates || {}, manual: mera.mine.prefs?.manual || [], budget: Number(mera.mine.prefs?.budget) || 0, customCats: mera.mine.prefs?.customCats || [], catBudgets: mera.mine.prefs?.catBudgets || {} };
+  const P = mera.mine.prefs || {};
+  const prefsBase = { rates: P.rates || {}, manual: P.manual || [], budget: Number(P.budget) || 0, customCats: P.customCats || [], catBudgets: P.catBudgets || {}, saveGoal: Number(P.saveGoal) || 0, efMonths: Number(P.efMonths) || 6, warnAt: Number(P.warnAt) || 80 };
   const addCategory = (c) => { sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...prefsBase, customCats: [...prefsBase.customCats, c] } }); haptic(10); say(`"${c.label}" category ban gayi`); };
   const savePrefs = async (b, msg) => { await sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...prefsBase, ...b } }); setSheet(null); doneMsg(msg); };
+  // Khata chukao: ek hi dost ho to seedha us ka "paise bheje" (poora baqi bhara hua), warna chuno
+  const settle = (k) => { goShared(k.id); setTimeout(() => setSheet({ kind: 'payment', clear: true }), 60); };
+  const openSettle = () => (dueKhate.length === 1 ? settle(dueKhate[0]) : setSheet({ kind: 'settle' }));
   const mcommon = { mine: mera.mine, otherName: otherName || (khataList.length === 1 ? khataList[0].name : undefined), rates: mera.rates, live, onRates: () => setSheet({ kind: 'rates' }), onNewAccount: () => setSheet({ kind: 'account-edit' }), onOpenAccount: (a) => setSheet({ kind: 'account', row: a }), onAdd: (type) => setSheet({ kind: 'ptx', preset: { type } }) };
 
   const screens = mode === 'dosti' ? {
@@ -586,11 +599,15 @@ export default function App() {
     activity: <ActivityView activity={data.activity} me={me} ids={ids} names={names} colors={colors} byKey={byKey} onOpen={open} />,
   } : {
     home: <MeraHome {...mcommon} allTx={mera.allTx} balances={mera.balances} report={mera.report} worth={mera.worth} owedToMe={mera.owedToMe} iOwe={mera.iOwe} budget={mera.budget} catBudgets={mera.catBudgets} onBudget={() => setSheet({ kind: 'budget' })}
-      onOpenTxn={openTxn} onAll={() => setTab('txns')} onGo={setTab} onRefresh={refreshAll} />,
+      onOpenTxn={openTxn} onAll={() => setTab('txns')} onGo={setTab} onRefresh={refreshAll} onSettle={dueKhate.length ? openSettle : null} />,
     txns: <MeraTxns {...mcommon} allTx={mera.allTx} period={tPeriod} setPeriod={setTPeriod} onPick={() => pickRange(tPeriod, setTPeriod)} onOpen={openTxn} onPdf={(p) => setSheet({ kind: 'pdf', period: p })} />,
-    accounts: <MeraAccounts {...mcommon} balances={mera.balances} worth={mera.worth} />,
+    accounts: <MeraAccounts {...mcommon} balances={mera.balances} worth={mera.worth} owedToMe={mera.owedToMe} iOwe={mera.iOwe} allTx={mera.allTx} onGo={setTab}
+      onRestore={async (a) => { await mSave('accounts', { ...a, archived: false }, a); doneMsg(`${a.name} wapas khul gaya`); }} />,
+    budget: coach && <BudgetPage coach={coach} budget={mera.budget} catBudgets={mera.catBudgets} prefs={P} reportFor={mera.reportFor}
+      onEdit={() => setSheet({ kind: 'budget' })} onSuggest={(sg) => setSheet({ kind: 'budget', suggest: sg })} onSavePrefs={(b, msg) => savePrefs(b, msg)} onAccounts={() => setTab('accounts')} />,
     analytics: <MeraAnalytics {...mcommon} period={aPeriod} setPeriod={setAPeriod} onPick={() => pickRange(aPeriod, setAPeriod)} reportRange={mera.reportRange} reportFor={mera.reportFor}
-      budget={mera.budget} catBudgets={mera.catBudgets} onBudget={() => setSheet({ kind: 'budget' })} minDate={mera.minDate} onPdf={(p) => setSheet({ kind: 'pdf', period: p })} />,
+      budget={mera.budget} catBudgets={mera.catBudgets} onBudget={() => setTab('budget')} minDate={mera.minDate} onPdf={(p) => setSheet({ kind: 'pdf', period: p })}
+      coach={coach} me={me} online={sync.online} onAccounts={() => setTab('accounts')} allTx={mera.allTx} />,
     people: <MeraPeople {...mcommon} people={mera.people} dostKhate={khataList} me={me} onOpenContact={(c) => setSheet({ kind: 'contact', row: c })} onNewContact={() => setSheet({ kind: 'contact-edit' })} onOpenShared={goShared} />,
   };
 
@@ -648,7 +665,7 @@ export default function App() {
       : <ExpenseForm {...formProps} linkInit={mera.linkOf[keyOf(s.entry)] || ''} initial={s.entry} onSave={(b) => save(b, s.entry)} onDelete={() => remove(s.entry)} />;
   }
   // ---- Mera Hisaab sheets ----
-  const mp = { accounts: mera.mine.accounts, contacts: mera.mine.contacts, balances: mera.balances, onCreateAccount: quickAccount, onCreateContact: quickContact };
+  const mp = { accounts: mera.mine.accounts, contacts: mera.mine.contacts, balances: mera.balances, ledger: mera.people, onCreateAccount: quickAccount, onCreateContact: quickContact, onSettle: dueKhate.length ? openSettle : null };
   if (s?.kind === 'ptx') {
     sheetTitle = s.row ? 'Len-den badlo' : 'Mera len-den';
     sheetBody = <TxnForm key={s.row ? idOf(s.row) : 'new-' + (s.preset?.type || '')} {...mp} rates={mera.rates} onCreateCategory={addCategory} initial={s.row} preset={s.preset}
@@ -668,6 +685,9 @@ export default function App() {
       onDelete={async () => {
         const b = mera.balances[idOf(s.row)] || 0; // paise wala account hataya to kul paisa ghalat ho jayega
         if (Math.abs(b) >= 0.01) { say(`Is account mein abhi ${b.toLocaleString('en-PK')} ${s.row.currency || 'PKR'} hain. Pehle transfer ya "Balance theek karo" se 0 karo, phir hatao.`); return; }
+        // Purana len-den ho to mitao nahi, band karo: warna purane kharche ghalat currency mein gine jate (USDT ka 10 = Rs 10)
+        const used = mera.allTx.some((t) => t.accountId === idOf(s.row) || t.toAccountId === idOf(s.row)) || mera.mine.links.some((l) => l.accountId === idOf(s.row));
+        if (used) { await mSave('accounts', { ...s.row, archived: true }, s.row); setSheet(null); doneMsg('Account band ho gaya (purana hisaab mehfooz)'); return; }
         await mRemove('accounts', s.row); setSheet(null); doneMsg('Account hata diya');
       }} />;
   }
@@ -705,7 +725,7 @@ export default function App() {
   }
   if (s?.kind === 'budget') {
     sheetTitle = 'Mahine ka budget';
-    sheetBody = <BudgetForm budget={mera.budget} catBudgets={mera.catBudgets} report={mera.reportFor(thisMonth())} onSave={(b) => savePrefs(b, b.budget || Object.keys(b.catBudgets).length ? 'Budget save ho gaya' : 'Budget hata diya')} />;
+    sheetBody = <BudgetForm key={s.suggest ? 'sug' : 'own'} budget={s.suggest?.budget ?? mera.budget} catBudgets={s.suggest?.catBudgets ?? mera.catBudgets} suggested={!!s.suggest} report={mera.reportFor(thisMonth())} onSave={(b) => savePrefs(b, b.budget || Object.keys(b.catBudgets).length ? 'Budget save ho gaya' : 'Budget hata diya')} />;
   }
   if (s?.kind === 'backup') { sheetTitle = 'Backup'; sheetBody = <BackupSheet me={me} makeBackup={makeBackup} onRestore={restoreBackup} say={say} />; }
   if (s?.kind === 'payout') { sheetTitle = 'Business payout'; sheetBody = <PayoutSheet accounts={mera.mine.accounts} say={say} />; }
@@ -718,7 +738,8 @@ export default function App() {
           ['Khate', 'Logon ka len-den', Users, () => go('people'), 'm-loan'],
           ['Analytics', 'Charts aur hisaab', BarChart3, () => go('analytics'), 'm-mv2'],
           ['PDF report', 'Kisi bhi muddat ki', FileDown, () => setSheet({ kind: 'pdf', period: tPeriod }), 'm-out'],
-          ['Budget', mera.budget ? `Rs ${Math.round(mera.budget).toLocaleString('en-PK')} mahina` : 'Kharche ki had', Target, () => setSheet({ kind: 'budget' }), 'm-in'],
+          ['Budget', mera.budget ? `Rs ${Math.round(mera.budget).toLocaleString('en-PK')} mahina` : 'Kharche ki had', Target, () => go('budget'), 'm-in'],
+          ['Money Manager', 'Hafte ka hisaab, plan', Sparkles, () => go('analytics'), 'm-mv'],
           ['Currency rate', 'USDT, dollar', Coins, () => setSheet({ kind: 'rates' }), 'm-mv'],
           ['Backup', 'Phone mein save', ShieldCheck, () => setSheet({ kind: 'backup' }), 'm-in'],
           member && ['Business payout', 'Khud aamdani', Link2, () => setSheet({ kind: 'payout' }), 'm-mv2'],
@@ -736,10 +757,10 @@ export default function App() {
     sheetTitle = 'Kya likhna hai?';
     sheetBody = (
       <div className="chooser">
-        <motion.button className="ai-choice" whileTap={{ scale: 0.97 }} onClick={() => setSheet({ kind: 'ai' })}>
+        <div className="ai-choice soon" aria-disabled="true">
           <span className="ch-icon ai"><Mic size={22} /></span>
-          <span><strong>Bol kar likho</strong><small>Apne andaz mein bolo ya likho, AI form bhar dega. Save aap karoge.</small></span>
-        </motion.button>
+          <span><strong>Bol kar likho <em className="soon-badge">Jald aa raha hai</em></strong><small>Bolo aur AI form bhar dega. Abhi haath se likho.</small></span>
+        </div>
         <motion.button whileTap={{ scale: 0.97 }} onClick={() => setSheet({ kind: 'expense' })}>
           <span className="ch-icon"><Receipt size={22} /></span>
           <span><strong>Kharcha</strong><small>Kisi ne doosre ke liye paise diye: sabzi, khana, program, kuch bhi</small></span>
@@ -769,9 +790,27 @@ export default function App() {
             <span className={'entry-icon m-' + c}><I size={20} /></span><strong>{l}</strong><small>{d}</small>
           </motion.button>
         ))}
+        {dueKhate.length > 0 && <button className="mchooser-link settle" onClick={openSettle}><HandCoins size={16} /> Dost ka khata chukana hai? (kharcha nahi, alag likho)</button>}
         {active
           ? <button className="mchooser-link" onClick={() => { setMode('dosti'); setSheet({ kind: 'chooser' }); }}><Users size={16} /> {active.name} ke saath wala kharcha? Dosti khata mein likho</button>
           : khataList.length > 0 && <button className="mchooser-link" onClick={() => { setSheet(null); setMode('dosti'); }}><Users size={16} /> Kisi dost ke saath wala kharcha? Dosti khata mein likho</button>}
+      </div>
+    );
+  }
+  if (s?.kind === 'settle') {
+    sheetTitle = 'Khata chukao';
+    sheetBody = (
+      <div className="form">
+        <p className="hint">Dost ko hisaab ke paise bhejna kharcha nahi: asal kharcha (khana, petrol...) khate mein pehle hi aap ke hisse ke saath gina ja chuka. Yahan se bhejo to account se paise katenge aur khata barabar hoga, kharcha do dafa nahi ginega.</p>
+        <div className="entries">
+          {dueKhate.map((k) => (
+            <button key={k.id} className="entry" onClick={() => settle(k)}>
+              <span className="who-av sm" style={{ '--c': k.color }}>{k.name[0]}</span>
+              <span className="entry-main"><span className="entry-title">{k.name}</span><span className="entry-sub neg">Aap ne Rs {Math.round(k.dene).toLocaleString('en-PK')} dene hain</span></span>
+              <ChevronRight size={18} className="muted-i" />
+            </button>
+          ))}
+        </div>
       </div>
     );
   }
@@ -930,7 +969,7 @@ export default function App() {
     { id: 'txns', label: 'Len-den', icon: ListOrdered },
     { id: 'plus' },
     { id: 'accounts', label: 'Accounts', icon: Landmark },
-    { id: 'more', label: 'More', icon: Grip, active: ['analytics', 'people'].includes(tab) },
+    { id: 'more', label: 'More', icon: Grip, active: ['analytics', 'people', 'budget'].includes(tab) },
   ];
 
   return (

@@ -179,6 +179,7 @@ async function emptyAccount(u) {
   return !a && !t && !c && !e && !inv;
 }
 // Asli tareekh (2026-02-31 jaisi ghalat nahi), warna mahine ka hisaab bigar jata
+const nextDay = () => new Date(Date.now() + 29 * 3600e3).toISOString().slice(0, 10); // Pakistan ka kal (aage ki tareekh ki had)
 const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && (() => { const t = Date.parse(s + 'T00:00:00Z'); return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === s; })();
 const cleanName = (s) => String(s || '').replace(/[<>]/g, '').trim().slice(0, 40);
 
@@ -680,6 +681,8 @@ function cleanGroup(body, who, k, prev) {
   const amount = Math.round(Number(body.amount) * 100) / 100;
   if (!(amount > 0) || amount > 1e9) throw new Error('Raqam sahi likhein.');
   const date = isDay(body.date) ? body.date : pkNow().date; // tareekh na ho to Pakistan ki aaj (UTC wali kal/parson ho sakti thi)
+  if (date > nextDay()) throw new Error('Aage ki tareekh nahi likh sakte.');
+  if (date < '2000-01-01') throw new Error('Tareekh sahi likho.');
   const note = String(body.note || '').replace(/[<>]/g, '').slice(0, 120).trim();
   const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.time || '')) ? body.time : undefined;
   const base = { type, amount, date, time, note, updatedBy: who };
@@ -901,6 +904,7 @@ app.put('/api/khatas/:id/nickname', async (req, res, next) => {
 // AI (bol kar likho) aur Bazario abhi sirf Aizaz-Abdullah ke liye
 app.use(['/api/ai', '/api/me/hook'], (req, res, next) => {
   if (isMember(req.me)) return next();
+  if (req.method === 'POST' && req.baseUrl === '/api/ai' && req.path === '/coach') return next(); // Money Manager sab ke liye (hafte mein ek dafa)
   if (req.method === 'GET' && req.baseUrl === '/api/ai' && req.path === '/status') return res.json({ enabled: false });
   if (req.method === 'GET' && req.baseUrl === '/api/me/hook') return res.json({ active: false });
   return res.status(403).json({ error: 'Yeh hissa aap ke account ke liye nahi.' });
@@ -944,6 +948,8 @@ const liveRates = process.env.RATES_FAKE // sirf local test ke liye
 app.get('/api/rates', async (_req, res, next) => { try { res.set('Cache-Control', 'private, max-age=60'); res.json(await liveRates.get()); } catch (e) { next(e); } }); // 1 minute phone khud yaad rakhe
 app.post('/api/ai/parse', async (req, res, next) => {
   try {
+    // Bol kar likhna: abhi sab ke liye band (Gemini ka kharcha). AI_VOICE=on se khulta hai.
+    if (process.env.AI_VOICE !== 'on') return res.status(503).json({ error: 'Bol kar likhna jald aa raha hai. Abhi haath se likho.', soon: true });
     const { audio, mime, text, today } = req.body || {};
     const day = /^\d{4}-\d{2}-\d{2}$/.test(String(today || '')) ? today : new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
     const k = khatas.get(req.body?.khataId || LEGACY_K);
@@ -955,6 +961,32 @@ app.post('/api/ai/parse', async (req, res, next) => {
   } catch (e) { e.status = e.status || 500; next(e); }
 });
 
+
+// Money Manager: hafte mein ek dafa AI ka mashwara. Jawab database mein (us hafte ke liye) yaad: dobara mangne par AI nahi chalta.
+// Had: har bande ka hafte mein 1 + 1 (dobara banao), aur poori app ka roz AI_COACH_DAILY (warna 300).
+let coachDay = { d: '', n: 0 };
+app.post('/api/ai/coach', async (req, res, next) => {
+  try {
+    if (process.env.AI_COACH === 'off' || !ai.enabled) return res.status(503).json({ error: 'AI mashwara abhi band hai.' });
+    const week = String(req.body?.week || '');
+    if (!isDay(week) || new Date(week + 'T00:00:00Z').getUTCDay() !== 1) return res.status(400).json({ error: 'Hafta sahi nahi.' }); // hafta hamesha Peer se (har din naya "hafta" bana kar AI baar baar na chale)
+    const t = pkNow();
+    if (week > t.date || daysApart(week, t.date) > 7) return res.status(400).json({ error: 'Sirf is hafte ka.' });
+    const key = `coach:${req.me}:${week}`;
+    const old = await store.meta.get(key);
+    const again = !!req.body?.again;
+    if (old?.value && (!again || old.value.n >= 2)) return res.json({ ...old.value.note, week, cached: true, canAgain: (old.value.n || 1) < 2 });
+    const facts = req.body?.facts;
+    if (!facts || typeof facts !== 'object' || JSON.stringify(facts).length > 8000) return res.status(400).json({ error: 'Data sahi nahi.' });
+    if (coachDay.d !== t.date) coachDay = { d: t.date, n: 0 };
+    if (++coachDay.n > Number(process.env.AI_COACH_DAILY || 300)) return res.status(429).json({ error: 'Aaj AI bohat masroof hai. Kal dobara.' });
+    const note = await ai.coach(facts);
+    const n = (old?.value?.n || 0) + 1;
+    if (old) await store.meta.update(key, { value: { note, n } }); else await store.meta.create({ _id: key, value: { note, n } }).catch(() => {});
+    res.json({ ...note, week, cached: false, canAgain: n < 2 });
+  } catch (e) { e.status = e.status || 500; next(e); }
+});
+const daysApart = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
 
 /* ---------------- push ---------------- */
 app.get('/api/push/key', (_req, res) => res.json({ publicKey: push.publicKey }));
@@ -1070,6 +1102,8 @@ function clean(body, who, IDS) {
   const amount = round(body.amount);
   if (!(amount > 0) || amount > 1e9) throw new Error('Raqam sahi likhein.');
   const date = isDay(body.date) ? body.date : pkNow().date;
+  if (date > nextDay()) throw new Error('Aage ki tareekh nahi likh sakte.');
+  if (date < '2000-01-01') throw new Error('Tareekh sahi likho.');
   const note = String(body.note || '').replace(/[<>]/g, '').slice(0, 120).trim();
   const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.time || '')) ? body.time : undefined;
   const base = { type, amount, date, time, note };

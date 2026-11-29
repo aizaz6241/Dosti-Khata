@@ -21,6 +21,8 @@ const COLS = {
         opening,
         archived: !!b.archived,
         color: /^#[0-9a-f]{6}$/i.test(b.color || '') ? b.color : undefined,
+        // Kis kaam ka: roz ka kharcha, bachat, emergency fund, invest (Money Manager is se hisaab lagata hai)
+        purpose: ['daily', 'savings', 'emergency', 'invest'].includes(b.purpose) ? b.purpose : 'daily',
       };
     },
   },
@@ -40,10 +42,13 @@ const COLS = {
       const out = {
         type, amount,
         date: isDay(b.date) ? b.date : new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10),
+        // (aage ki tareekh neeche check hoti hai)
         time: /^([01]\d|2[0-3]):[0-5]\d$/.test(b.time || '') ? b.time : '',
         note: str(b.note, 120),
         accountId: b.accountId ? str(b.accountId, 64) : '',
       };
+      if (out.date > new Date(Date.now() + 29 * 3600e3).toISOString().slice(0, 10)) throw bad('Aage ki tareekh nahi likh sakte.');
+      if (out.date < '1990-01-01') throw bad('Tareekh sahi likho.');
       if (['expense', 'income', 'transfer', 'adjust'].includes(type) && !out.accountId) throw bad('Account chuno.');
       const custom = /^c_[a-z0-9]{3,24}$/.test(String(b.category || '')); // apni banai hui category
       if (type === 'expense') out.category = EXPENSE_CATS.includes(b.category) || custom ? b.category : 'other';
@@ -78,7 +83,13 @@ const COLS = {
       for (const [k, v] of Object.entries(b.catBudgets || {}).slice(0, 80)) {
         if ((EXPENSE_CATS.includes(k) || /^c_[a-z0-9]{3,24}$/.test(k)) && Number(v) > 0 && Number(v) < 1e10) catBudgets[k] = Math.round(Number(v));
       }
-      return { rates, manual, budget, customCats, catBudgets };
+      const n = (v) => (Number(v) > 0 && Number(v) < 1e10 ? Math.round(Number(v)) : 0);
+      return {
+        rates, manual, budget, customCats, catBudgets,
+        saveGoal: n(b.saveGoal), // har mahine kitna bachana hai
+        efMonths: [3, 6, 12].includes(Number(b.efMonths)) ? Number(b.efMonths) : 6, // emergency fund: kitne mahine ka kharcha
+        warnAt: [70, 80, 90].includes(Number(b.warnAt)) ? Number(b.warnAt) : 80, // budget ka kitna % hone par khabardaar
+      };
     },
   },
   // Dosti khata ki entry kis account se gayi / mein aayi (sirf aap ko pata)

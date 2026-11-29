@@ -6,7 +6,7 @@ import { catList, money } from './meta';
 
 const num = (v) => String(v || '').replace(/[^\d]/g, '');
 
-export default function BudgetForm({ budget, catBudgets = {}, report, onSave }) {
+export default function BudgetForm({ budget, catBudgets = {}, report, onSave, suggested }) {
   const [total, setTotal] = useState(budget ? String(budget) : '');
   const [cb, setCb] = useState(() => Object.fromEntries(Object.entries(catBudgets).map(([k, v]) => [k, String(v)])));
   const cats = catList('expense');
@@ -22,6 +22,7 @@ export default function BudgetForm({ budget, catBudgets = {}, report, onSave }) 
   };
   return (
     <form className="form budget-form" onSubmit={submit}>
+      {suggested && <p className="b-msg">Pichle mahinon ke asal kharche se bhara hai (kul 5% kam, taake thori bachat ho). Dekh kar badal lo, phir Save.</p>}
       <p className="hint">Had rakho, phir app batata rahega kitna kharch hua, kitna baqi hai, aur roz kitna chala sakte ho. Had paar ho to laal ho jayega.</p>
       <label className="custom-one big">
         <span>Poore mahine ka budget (Rs)</span>

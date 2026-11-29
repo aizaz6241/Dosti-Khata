@@ -103,7 +103,7 @@ function CategoryGrid({ kind, value, onChange, onCreate }) {
   );
 }
 
-export function TxnForm({ initial, preset, accounts, contacts, balances, rates = {}, onSave, onDelete, onCreateAccount, onCreateContact, onCreateCategory }) {
+export function TxnForm({ initial, preset, accounts, contacts, balances, ledger = {}, rates = {}, onSave, onDelete, onCreateAccount, onCreateContact, onCreateCategory, onSettle }) {
   const [newPerson, setNewPerson] = useState(null);
   const startType = initial?.type || preset?.type || 'expense';
   const [type, setType] = useState(startType);
@@ -139,7 +139,17 @@ export function TxnForm({ initial, preset, accounts, contacts, balances, rates =
   const main = isLoan(type) ? 'loan' : type;
   const people = contacts.filter((c) => !c.archived);
 
-  const problem = !(amt > 0) ? 'Raqam likho'
+  // Na-mumkin baatein pehle hi pakro: aage ki tareekh, account mein itne paise nahi, jitna qarz tha us se zyada wapas
+  const was = initial && initial.accountId === accountId ? Math.abs(Number(initial.amount) || 0) : 0; // badalte waqt purani raqam wapas jama
+  const accBal = acc ? (balances?.[accountId] || 0) + (['expense', 'lend', 'paid_back', 'transfer'].includes(initial?.type) ? was : 0) : 0;
+  const goesOut = ['expense', 'lend', 'paid_back', 'transfer'].includes(type) && !(isLoan(type) && old);
+  const owed = contactId ? (ledger[contactId]?.balance?.[cur] || 0) + (initial && initial.contactId === contactId ? (initial.type === 'got_back' ? 1 : initial.type === 'paid_back' ? -1 : 0) * Math.abs(initial.amount) : 0) : 0;
+  const warnings = [];
+  if (goesOut && acc && amt > 0 && amt > accBal + 0.005 && (acc.kind || 'cash') !== 'other') warnings.push(`${acc.name} mein sirf ${money(accBal, cur)} hain. Save karne par balance minus (${money(accBal - amt, cur)}) ho jayega: account ya raqam check kar lo.`);
+  if (type === 'got_back' && contactId && amt > 0 && amt > owed + 0.005) warnings.push(owed > 0 ? `${who0(people, contactId)} par sirf ${money(owed, cur)} baqi the. Zyada likha to ulta aap un ke dene daar ban jaoge.` : `${who0(people, contactId)} par aap ka koi qarz baqi nahi. Pakka "wapas mila"?`);
+  if (type === 'paid_back' && contactId && amt > 0 && amt > -owed + 0.005) warnings.push(-owed > 0 ? `Aap ne ${who0(people, contactId)} ko sirf ${money(-owed, cur)} dene the. Zyada likha to woh aap ke dene daar ban jayenge.` : `Aap par ${who0(people, contactId)} ka koi qarz baqi nahi. Pakka "wapas diya"?`);
+
+  const problem = date > today() ? 'Aage ki tareekh nahi' : !(amt > 0) ? 'Raqam likho'
     : !accountId && !isLoan(type) ? 'Account chuno'
       : type === 'transfer' && !toAccountId ? 'Kis account mein? chuno'
         : crossCur && !(Number(toAmount) > 0) ? 'Pohanche kitne? likho'
@@ -253,6 +263,7 @@ export function TxnForm({ initial, preset, accounts, contacts, balances, rates =
       )}
 
       {(type === 'expense' || type === 'income') && <CategoryGrid kind={type} value={category} onChange={setCategory} onCreate={onCreateCategory} />}
+      {type === 'expense' && !initial && onSettle && <button type="button" className="settle-tip" onClick={onSettle}>Dost ka khata chuka rahe ho? Woh kharcha nahi, <b>yahan se bhejo</b> (warna kharcha do dafa ginega)</button>}
 
       <input className="text-field" placeholder={type === 'expense' ? 'Kis cheez par? (agar chaho)' : 'Note (agar chaho)'} value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} />
       <DateRow date={date} setDate={setDate} time={time} setTime={setTime} />
@@ -273,6 +284,8 @@ export function TxnForm({ initial, preset, accounts, contacts, balances, rates =
         </p>
       )}
 
+      {warnings.map((w) => <p key={w} className="b-msg warn form-warn">{w}</p>)}
+
       <div className="form-actions">
         {initial && <DeleteButton onDelete={onDelete} />}
         <button className="btn primary" disabled={!!problem}>{problem || (initial ? 'Tabdeeli save karo' : 'Save karo')}</button>
@@ -280,13 +293,15 @@ export function TxnForm({ initial, preset, accounts, contacts, balances, rates =
     </form>
   );
 }
+const who0 = (people, id) => people.find((c) => idOf(c) === id)?.name || 'Un';
 
 export function AccountForm({ initial, onSave, onDelete }) {
   const [name, setName] = useState(initial?.name || '');
   const [kind, setKind] = useState(initial?.kind || 'cash');
   const [currency, setCurrency] = useState(initial?.currency || 'PKR');
   const [opening, setOpening] = useState(initial ? String(initial.opening ?? 0) : '');
-  const submit = (e) => { e.preventDefault(); if (name.trim()) onSave({ name: name.trim(), kind, currency, opening: Number(opening) || 0, archived: false }); };
+  const [purpose, setPurpose] = useState(initial?.purpose || 'daily');
+  const submit = (e) => { e.preventDefault(); if (name.trim()) onSave({ name: name.trim(), kind, currency, opening: Number(opening) || 0, archived: !!initial?.archived, purpose }); };
   return (
     <form className="form" onSubmit={submit}>
       {!initial && (
@@ -310,6 +325,13 @@ export function AccountForm({ initial, onSave, onDelete }) {
             {CURRENCIES.map((c) => <button type="button" key={c} className={'chip' + (currency === c ? ' on' : '')} onClick={() => setCurrency(c)}>{c}</button>)}
           </div>
         )}
+      </div>
+      <div className="field">
+        <span className="field-label">Ye account kis kaam ka?</span>
+        <div className="chips wrap">
+          {[['daily', 'Roz ka kharcha'], ['savings', 'Bachat'], ['emergency', 'Emergency fund'], ['invest', 'Invest']].map(([id, l]) => <button type="button" key={id} className={'chip' + (purpose === id ? ' on' : '')} onClick={() => setPurpose(id)}>{l}</button>)}
+        </div>
+        {purpose === 'emergency' && <p className="hint">Money Manager is ke paise ko emergency fund ginega (mushkil waqt ke liye, roz ke kharche ke liye nahi).</p>}
       </div>
       <label className="custom-one">
         <span>{initial ? 'Shuru ki raqam' : 'Abhi is mein kitne hain?'} ({currency})</span>

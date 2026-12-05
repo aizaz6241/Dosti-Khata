@@ -38,7 +38,8 @@ export function DevicesSheet({ onOpen, onLink, onToken, say }) {
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   const load = () => api('/devices').then((r) => { setD(r); setErr(''); }).catch((e) => setErr(e.message));
-  useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, []);
+  // Server badlav par khud batata hai (live); yeh 60 second wali check sirf bachao ke liye
+  useEffect(() => { load(); const t = setInterval(load, 60000); window.addEventListener('khata:devices', load); return () => { clearInterval(t); window.removeEventListener('khata:devices', load); }; }, []);
   if (!d) return <div className="dev-sheet">{err ? <p className="err">{err}</p> : <span className="spinner" />}</div>;
   const n = d.list.length; const full = n >= d.max;
   const others = n - (d.list.some((x) => x.current) ? 1 : 0);

@@ -7,6 +7,8 @@
 //  - ek din ka kharcha doosre din ke ulte kharche se adjust ho jata hai
 
 const round = (n) => Math.round(n * 100) / 100;
+// Is se kam bacha hua hisaab (payment ke baad) barabar samjha jata hai: paise ka farq, rupay ka nahi
+export const ROUND_OFF = 1;
 
 export function other(p, people) {
   return p === people[0] ? people[1] : people[0];
@@ -60,6 +62,21 @@ export function computeLedger(entries, people) {
       rec.applied.push({ id: due.id, amount: take });
     }
     if (remaining > 0) open.push({ id, debtor, creditor, remaining });
+
+    // Payment ke baad poora hisaab 1 rupay se kam reh jaye (aadhe rupay waghera ki wajah se)
+    // to hisaab barabar: na "Rs 1 advance", na "Rs 1 dene hain". (balance.js mein bhi yahi qaida)
+    if (e.type === 'payment') {
+      const left = open.reduce((s, d) => s + d.remaining, 0);
+      if (left > 0 && left < ROUND_OFF) {
+        for (const d of open) {
+          if (d.remaining <= 0) continue;
+          const r = info.get(d.id);
+          r.settled = round(r.settled + d.remaining);
+          if (d.id !== id) { r.links.push({ id, amount: d.remaining, roundOff: true }); rec.applied.push({ id: d.id, amount: d.remaining, roundOff: true }); }
+          d.remaining = 0;
+        }
+      }
+    }
   }
 
   // Balance: abhi kaun kis ko kitna dega
@@ -164,7 +181,7 @@ export function groupLedger(entries, members) {
   for (const [k, rows] of pairs) {
     const ids = k.split('|');
     const b = computeLedger(rows, ids).balance;
-    if (b.amount > 0) out.push(b); // { from (dene wala), to (lene wala), amount }
+    if (b.amount >= ROUND_OFF) out.push(b); // { from (dene wala), to (lene wala), amount }; 1 rupay se kam = barabar
   }
   const net = Object.fromEntries((members || []).map((m) => [m, 0]));
   for (const b of out) { net[b.to] = round((net[b.to] || 0) + b.amount); net[b.from] = round((net[b.from] || 0) - b.amount); }

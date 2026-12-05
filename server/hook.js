@@ -44,6 +44,7 @@ export function hookRoutes(app, store, { users, onMine, notify, prod }) {
 
   // Har IP: 1 minute mein 30 (health alag aur halka)
   const hits = new Map(); setInterval(() => hits.clear(), 60e3).unref();
+  const badKeys = new Set(); setInterval(() => badKeys.clear(), 10 * 60e3).unref(); // ghalat keys (10 minute)
   const limit = (req, max) => { const k = req.ip + (max > 30 ? ':h' : ''); const n = (hits.get(k) || 0) + 1; hits.set(k, n); return n > max; };
 
   app.get('/api/hook/health', (req, res) => {
@@ -60,16 +61,26 @@ export function hookRoutes(app, store, { users, onMine, notify, prod }) {
     if (!/^dk_[a-f0-9]{48}$/.test(key)) { fail(res, 401, 'invalid key'); return null; }
     const hk = sha(key);
     // Pehle seedha key ke nishan se (har bande ke liye, tez); purani keys ke liye fehrist mein dhoondo
+    const allowed = new Set(typeof users === 'function' ? users() : users); // jin ke paas abhi bhi payout ki ijazat hai
     const ix = (await store.meta.get('hookkey:' + hk))?.value;
+    if (ix?.me && !allowed.has(ix.me)) { fail(res, 403, 'payout access removed'); return null; } // ijazat wapas li ja chuki
     if (ix?.me) {
       const v = (await store.meta.get(metaKey(ix.me)))?.value;
       if (v?.hash === hk) return { me: ix.me, hook: v };
     }
-    for (const id of (typeof users === 'function' ? users() : users)) {
+    // Ghalat key: kuch der yaad rakho (har ghalat koshish par 200 database reads na hon)
+    if (badKeys.has(hk)) { fail(res, 401, 'invalid key'); return null; }
+    for (const id of allowed) {
       const m = await store.meta.get(metaKey(id));
       const v = m?.value;
-      if (v?.hash && v.hash.length === hk.length && crypto.timingSafeEqual(Buffer.from(v.hash), Buffer.from(hk))) return { me: id, hook: v };
+      if (v?.hash && v.hash.length === hk.length && crypto.timingSafeEqual(Buffer.from(v.hash), Buffer.from(hk))) {
+        // Purani key mili: is ka nishan bhi bana do, agli dafa seedha (tez) mile
+        store.meta.create({ _id: 'hookkey:' + hk, value: { me: id } }).catch(() => {});
+        return { me: id, hook: v };
+      }
     }
+    if (badKeys.size > 5000) badKeys.clear();
+    badKeys.add(hk);
     fail(res, 401, 'invalid key'); return null;
   }
   const findEntry = (me, pid) => store.ptx.find({ clientId: clientIdOf(me, pid), owner: me });

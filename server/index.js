@@ -714,6 +714,7 @@ app.post('/api/account/delete', async (req, res, next) => {
     const hk = (await store.meta.get('hook:' + id).catch(() => null))?.value?.hash;
     if (hk) await store.meta.remove('hookkey:' + hk).catch(() => {});
     await store.meta.remove('hook:' + id).catch(() => {});
+    if (payoutAllow.delete(id)) await savePayoutAllow().catch(() => {}); // Business payout ki ijazat bhi khatam
     await sessions.removeAll(id);
     const updated = await store.users.wipe(id,
       { name: 'Deleted user', deleted: true, deletedAt: new Date().toISOString(), tokenKey: crypto.randomBytes(24).toString('hex'), tokenGen: (u?.tokenGen || 0) + 1 },
@@ -1176,7 +1177,10 @@ function broadcast(event, data, onlyUser) {
 }
 // Band ho chuke connection par likhna server gira deta tha (write after end): pehle dekho
 function send(r, msg) { if (r.writableEnded || r.destroyed) return; try { r.write(msg); } catch { /* connection ja chuka */ } }
-setInterval(() => { for (const set of streams.values()) for (const r of set) send(r, ': ping\n\n'); }, 25000).unref(); // sab ke liye ek hi timer
+// Dil ki dharkan (heartbeat): har 20 second ek chhota "ping" event. Phone isay na sune to samajh jata hai
+// connection mar chuka (mobile net badla, phone so gaya) aur khud naya jor leta hai. Pehle sirf comment tha,
+// jo app tak pohanchta hi nahi, is liye mara hua connection "live" lagta rehta aur cheezein update nahi hoti thin.
+setInterval(() => { for (const set of streams.values()) for (const r of set) send(r, 'event: ping\ndata: 1\n\n'); }, 20000).unref(); // sab ke liye ek hi timer
 // Live stream ka ticket: 10 minute ka, sirf stream ke liye (asal login token URL / logs mein na jaye)
 const ticketSig = (id, exp, sid = '-') => crypto.createHmac('sha256', SECRET).update(`stream:${id}:${keyOfUser(users.get(id) || {})}:${exp}:${sid}`).digest('hex');
 app.post('/api/stream/ticket', (req, res) => { const exp = Math.floor(Date.now() / 1000) + 600; const sid = req.sid || '-'; res.json({ ticket: `${req.me}.${exp}.${sid}.${ticketSig(req.me, exp, sid)}` }); });

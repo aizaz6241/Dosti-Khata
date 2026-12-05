@@ -117,3 +117,24 @@ test('Mahine ka hisaab sirf hissa ginta hai', () => {
   assert.equal(s.forOther.abdullah, 50); assert.equal(s.forOther.aizaz, 200);
   assert.equal(s.sent.aizaz, 30); assert.equal(s.lent.abdullah, 1000); assert.equal(s.total, 250);
 });
+
+// Bug: aadhe rupay wale hisse (jaise 15 ka aadha 7.5) jud kar 19,286.5 bante, app 19,287 dikhati,
+// poora bhejne par "Rs 1 advance" reh jata. Ab payment ke baad 1 rupay se kam bacha = barabar.
+test('aadhe rupay ka farq: poora (round) bhejne par hisaab barabar, advance nahi', () => {
+  const P2 = ['aizaz', 'abdullah'];
+  const rows = [
+    { _id: 'x1', type: 'expense', amount: 38573, paidBy: 'abdullah', shares: { aizaz: 19286.5, abdullah: 19286.5 }, date: '2026-12-01', createdAt: '2026-12-01T10:00:00Z' },
+    { _id: 'p1', type: 'payment', amount: 19287, from: 'aizaz', to: 'abdullah', date: '2026-12-04', createdAt: '2026-12-04T10:00:00Z' },
+  ];
+  const l = computeLedger(rows, P2);
+  assert.deepEqual(l.balance, { from: null, to: null, amount: 0 });
+  const by = Object.fromEntries(l.entries.map((e) => [e._id, e.calc]));
+  assert.equal(by.p1.status, 'used');
+  assert.equal(by.x1.status, 'clear');
+  // Neeche round kar ke bheja (19,286): bhi barabar
+  const l2 = computeLedger([rows[0], { ...rows[1], amount: 19286 }], P2);
+  assert.equal(l2.balance.amount, 0);
+  // Asal farq (1 rupay ya zyada) ab bhi dikhe
+  const l3 = computeLedger([rows[0], { ...rows[1], amount: 19288 }], P2);
+  assert.deepEqual(l3.balance, { from: 'abdullah', to: 'aizaz', amount: 1.5 });
+});

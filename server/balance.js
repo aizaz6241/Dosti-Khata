@@ -3,9 +3,10 @@
 // purani entries dobara nahi jodni parti:
 //  - Do logon ka khata: khule qarz ki line (FIFO). Nayi entry aakhir mein aaye (aaj ki) to sirf woh jodo.
 //  - Group: har jodi ka jama-tafreeq. Tarteeb se farq nahi parta, is liye har tabdeeli seedhi jod/ghata do.
-import { other } from './ledger.js';
+import { other, ROUND_OFF } from './ledger.js';
+const ROUND_P = ROUND_OFF * 100; // paise
 
-export const BAL_V = 2; // shakal badle to barhao: purana save hua hisaab khud dobara banega
+export const BAL_V = 3; // shakal badle to barhao: purana save hua hisaab khud dobara banega
 const P = (v) => Math.round(Number(v || 0) * 100);
 const R = (p) => p / 100;
 
@@ -36,6 +37,8 @@ function pairApply(st, e, people) {
   }
   st.open = st.open.filter((d) => d.rem > 0);
   if (rem > 0) st.open.push({ id: String(e._id), m: String(e.date).slice(0, 7), debtor, creditor, rem });
+  // Payment ke baad 1 rupay se kam bacha = hisaab barabar (ledger.js jaisa)
+  if (e.type === 'payment') { const left = st.open.reduce((s, d) => s + d.rem, 0); if (left > 0 && left < ROUND_P) st.open = []; }
 }
 function pairSummary(st) {
   const sum = st.open.reduce((s, d) => s + d.rem, 0);
@@ -73,7 +76,7 @@ function groupApply(st, e, sign) {
 function groupSummary(st, members) {
   const pairs = [];
   for (const [k, s] of Object.entries(st.sums)) {
-    if (!s) continue;
+    if (Math.abs(s) < ROUND_P) continue; // 1 rupay se kam = barabar
     const [a, b] = k.split('|');
     pairs.push(s > 0 ? { from: a, to: b, amount: R(s) } : { from: b, to: a, amount: R(-s) });
   }

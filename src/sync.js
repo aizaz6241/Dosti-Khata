@@ -308,12 +308,12 @@ export function useKhata({ token, me, onError, onUnauthorized, onRemote }) {
     window.addEventListener('offline', off);
     document.addEventListener('visibilitychange', vis);
     navigator.serviceWorker?.addEventListener('message', msg);
-    // Live (SSE) chal raha ho to server khud batata hai; tab sirf har 5 minute ek halki (304) check. Live na ho to 45 second.
+    // Live (SSE) chal raha ho to server khud batata hai; tab sirf har 3 minute ek halki check (bachao ke liye). Live na ho to 45 second.
     let last = Date.now();
     const t = setInterval(() => {
       if (document.visibilityState !== 'visible') return; // app background mein: kuch nahi
       if (qRef.current.some((o) => !o.by || o.by === cb.current.me)) { flush(); return; }
-      if (!liveRef.current || Date.now() - last > 5 * 60e3) { last = Date.now(); pull(); }
+      if (!liveRef.current || Date.now() - last > 3 * 60e3) { last = Date.now(); pull(); }
     }, 45000);
     return () => {
       window.removeEventListener('online', on);
@@ -324,39 +324,60 @@ export function useKhata({ token, me, onError, onUnauthorized, onRemote }) {
     };
   }, [flush, pull]);
 
-  // Real-time: server jab bhi kuch badle, foran naya data
+  // Real-time: server jab bhi kuch badle, foran naya data.
+  // Server har 20 second "ping" bhejta hai. 50 second tak kuch na aaye to connection mara hua (mobile net
+  // badla, phone so kar utha): band kar ke naya jodo. Naya judte hi "hello" par poora sync (beech ka chhoota sab aa jata hai).
   useEffect(() => {
     if (!token || typeof EventSource === 'undefined') return;
-    let es, retry, dead = false;
+    let es = null, retry, dead = false, beat = Date.now(), opening = false;
+    const alive = () => { beat = Date.now(); };
+    const close = () => { if (es) { es.close(); es = null; } setLive(false); };
     const open = async () => {
+      if (dead || opening) return;
+      opening = true;
+      close(); clearTimeout(retry);
       let ticket;
-      try { ticket = (await api('/stream/ticket', { method: 'POST' })).ticket; } catch { clearTimeout(retry); retry = setTimeout(open, 8000); return; }
+      try { ticket = (await api('/stream/ticket', { method: 'POST' })).ticket; } catch { opening = false; retry = setTimeout(open, 8000); return; }
+      opening = false;
       if (dead) return;
-      es = new EventSource(API + '/stream?s=' + encodeURIComponent(ticket));
-      es.addEventListener('hello', () => { setLive(true); setOnline(true); flush(); });
-      es.addEventListener('mine', () => pullSoon('mine'));
-      es.addEventListener('khatas', () => pullSoon('entries')); // nayi request / naya khata
-      es.addEventListener('change', (ev) => {
-        pullSoon('entries');
+      alive();
+      const s = new EventSource(API + '/stream?s=' + encodeURIComponent(ticket));
+      es = s;
+      s.addEventListener('hello', () => { alive(); setLive(true); setOnline(true); flush(); });
+      s.addEventListener('ping', alive);
+      s.addEventListener('mine', () => { alive(); pullSoon('mine'); });
+      s.addEventListener('khatas', () => { alive(); pullSoon('entries'); }); // nayi request / naya khata
+      s.addEventListener('change', (ev) => {
+        alive(); pullSoon('entries');
         try { const d = JSON.parse(ev.data || '{}'); if (d.by && d.by !== cb.current.me) cb.current.onRemote?.(d); } catch { /* */ }
       });
-      es.onerror = () => {
-        setLive(false);
-        if (document.visibilityState === 'hidden') { es.close(); es = null; return; } // chhupi app: wapas aane par khulega
-        // Ticket purana ho gaya ya server so gaya: band karo aur naye ticket se dobara
-        es.close(); clearTimeout(retry); retry = setTimeout(open, 4000);
+      // Account (masalan Business payout ka option mila) / devices badle: app ke woh hisse khud taaza ho jayen
+      s.addEventListener('account', () => { alive(); window.dispatchEvent(new Event('khata:account')); });
+      s.addEventListener('devices', () => { alive(); window.dispatchEvent(new Event('khata:devices')); });
+      s.onerror = () => {
+        if (es !== s) return;
+        close();
+        if (document.visibilityState === 'hidden') return; // chhupi app: wapas aane par khulega
+        retry = setTimeout(open, 4000); // ticket purana / server so gaya: naye ticket se dobara
       };
     };
     open();
+    // Pehra: connection zinda hai? (sirf jab app saamne ho)
+    const watch = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (!es || Date.now() - beat > 50e3) open();
+    }, 15e3);
     // App 60 second se zyada chhupi rahe to live connection band (server/bandwidth bache); wapas aane par naya
     let hideT;
     const vis = () => {
       clearTimeout(hideT);
-      if (document.visibilityState === 'hidden') hideT = setTimeout(() => { es?.close(); es = null; setLive(false); }, 60e3);
-      else if (!es || es.readyState === 2) { clearTimeout(retry); open(); }
+      if (document.visibilityState === 'hidden') hideT = setTimeout(close, 60e3);
+      else if (!es || es.readyState === 2 || Date.now() - beat > 30e3) open(); // band, ya bohat der se chup: naya
     };
+    const online = () => open(); // net wapas: purana connection aksar mara hua hota hai
     document.addEventListener('visibilitychange', vis);
-    return () => { dead = true; clearTimeout(retry); clearTimeout(hideT); document.removeEventListener('visibilitychange', vis); es?.close(); };
+    window.addEventListener('online', online);
+    return () => { dead = true; clearTimeout(retry); clearTimeout(hideT); clearInterval(watch); document.removeEventListener('visibilitychange', vis); window.removeEventListener('online', online); es?.close(); };
   }, [token, pullSoon, flush]);
 
   const myQueue = useMemo(() => queue.filter((o) => !o.by || o.by === me), [queue, me]);

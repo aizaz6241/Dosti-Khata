@@ -254,7 +254,15 @@ function mongoStore(uri) {
 
   // Purani entries / log par khataId nahi tha (= Aizaz-Abdullah ka purana khata). Ek dafa likh do,
   // taake har query seedha khataId se index par chale (poora collection na parhna pare).
+  // Har deploy par yeh sab (indexes, purani rows ki safai) dobara chalta tha: server ko jagne mein ~15 second.
+  // Ab ek dafa chal kar nishan (meta) laga deta hai. Naya index / naya backfill jodo to BOOT_V barhao.
+  const BOOT_V = 'migr:boot-v1';
   async function migrate() {
+    if (await Meta.findById(BOOT_V).lean().catch(() => null)) return;
+    await migrateNow();
+    await Meta.create({ _id: BOOT_V, value: new Date().toISOString() }).catch(() => {});
+  }
+  async function migrateNow() {
     for (const M of [Entry, Activity]) {
       const r = await M.updateMany({ $or: [{ khataId: { $exists: false } }, { khataId: null }, { khataId: '' }] }, { $set: { khataId: 'k_legacy' } }, { timestamps: false });
       if (r.modifiedCount) console.log(`migrate: ${M.modelName} ${r.modifiedCount} purani rows par khataId lagaya`);

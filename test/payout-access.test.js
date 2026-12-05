@@ -51,4 +51,9 @@ test('Business payout: sirf ijazat wale; Aizaz username se option deta hai', asy
   assert.ok(JSON.stringify(mine.data).includes('payout-')); // dost ke Mera Hisaab mein aamdani
   assert.equal((await call(`/payout-access/${F.me}`, { token: A.token, method: 'DELETE' })).status, 200);
   assert.equal((await call('/me/hook', { token: F.token, body: { accountId: 'x' } })).status, 403);
+  // Ijazat wapas: purani key se bhi payout band (pehle key ka nishan hone ki wajah se chalti rehti thi)
+  assert.equal((await pay({ id: 'bz_payout_t2', amount: 10, currency: 'USDT' })).status, 403);
+  // Jaali key: dobara bhi 401
+  const fake = () => fetch(B + '/hook/payout', { method: 'POST', headers: { Authorization: 'Bearer dk_' + 'a'.repeat(48), 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal((await fake()).status, 401); assert.equal((await fake()).status, 401);
 });

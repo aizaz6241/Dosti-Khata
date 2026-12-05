@@ -300,11 +300,12 @@ export default function App() {
     if (p.length === 4 && Number(p[1]) - Date.now() / 1000 > 60 * 86400) return;
     api('/token', { method: 'POST' }).then((r) => { if (r?.token && r.token !== token) { LS.set('khata.token', r.token); setToken(r.token); } }).catch(() => {});
   }, [token]);
-  useEffect(() => { // apna account (naam, username, Google) server se
+  useEffect(() => { // apna account (naam, username, Google) server se; server bataye ke badla to dobara
     if (!token) return;
-    api('/account').then((p) => {
-      setProfile(p); LS.set('khata.profile', p);
-    }).catch(() => {});
+    const get = () => api('/account').then((p) => { setProfile(p); LS.set('khata.profile', p); }).catch(() => {});
+    get();
+    window.addEventListener('khata:account', get);
+    return () => window.removeEventListener('khata:account', get);
   }, [token]);
   // App lock: app background mein 30 second se zyada rahe to dobara PIN
   useEffect(() => {

@@ -23,6 +23,8 @@
 :root[data-theme="dark"] .ch-icon.pay { background: hsl(230 42% 18%); }
 @media (min-width: 560px) { :root[data-theme="dark"] body { background: hsl(140 12% 20%); } }
 :root[data-theme="dark"] .ch-icon.loan { background: hsl(37 42% 20%); }
+:root[data-theme="dark"] .ch-icon.in { background: hsl(150 42% 20%); }
+:root[data-theme="dark"] .recv-line { background: hsl(150 40% 18%); }
 :root[data-theme="dark"] .shot-add { border: 1.5px dashed hsl(155 26% 30%); }
 :root[data-theme="dark"] .sync-chip { background: hsl(35 42% 21%); }
 :root[data-theme="dark"] .sync-chip.busy { background: hsl(152 30% 20%); }

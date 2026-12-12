@@ -152,7 +152,8 @@ export function flowOf(e, me) {
   if (!e) return null;
   if (e.type === 'expense') return e.paidBy === me ? 'out' : null;
   if (e.from === me) return 'out';
-  if (e.to === me || (e.from && e.from !== me)) return 'in';
+  if (e.to) return e.to === me ? 'in' : null; // group: do aur logon ke darmiyan len-den mera nahi
+  if (e.from) return 'in'; // purani do-bande wali entry jis par "to" nahi
   return null;
 }
 

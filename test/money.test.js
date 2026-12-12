@@ -112,6 +112,32 @@ test('dosti khata: mera hissa kharcha, link se account ka balance', () => {
   assert.equal(r.spent, 800); assert.equal(r.khata, 800); assert.equal(r.byCat.safar, 300);
 });
 
+test('dost se paise liye: account mein aaye, phir apne kharche usi account se (Islamabad trip)', () => {
+  // Do logon ka khata: dost ne 40,000 account mein aur 5,000 haath mein diye (qarz)
+  const rows = [
+    { clientId: 'l1', type: 'loan', amount: 40000, from: 'abdullah', to: 'aizaz', date: '2026-12-08' },
+    { clientId: 'l2', type: 'loan', amount: 5000, from: 'abdullah', to: 'aizaz', date: '2026-12-08' },
+    // Group trip: dost ne mujhe 2,000 diye, aur do doston ke darmiyan len-den (mera nahi)
+    { clientId: 'g1', khataId: 'g', type: 'payment', amount: 2000, from: 'bilal', to: 'aizaz', date: '2026-12-09' },
+    { clientId: 'g2', khataId: 'g', type: 'payment', amount: 900, from: 'bilal', to: 'abdullah', date: '2026-12-09' },
+    { clientId: 'g3', khataId: 'g', type: 'expense', amount: 3000, paidBy: 'aizaz', shares: { aizaz: 750, bilal: 750, abdullah: 750, umar: 750 }, category: 'petrol', date: '2026-12-09' },
+  ];
+  const links = [{ entryId: 'l1', accountId: 'bank' }, { entryId: 'l2', accountId: 'cash' }, { entryId: 'g1', accountId: 'cash' }, { entryId: 'g2', accountId: 'cash' }, { entryId: 'g3', accountId: 'cash' }];
+  const flows = khataFlows(links, rows, 'aizaz');
+  assert.equal(flows.length, 4); // g2 mera len-den nahi: account par asar nahi
+  assert.deepEqual(flows.map((f) => f.type), ['khata_in', 'khata_in', 'khata_in', 'khata_out']);
+  const mine = [ // apne kharche (Mera Hisaab)
+    { type: 'expense', amount: 28880, accountId: 'bank', category: 'other', date: '2026-12-09' },
+    { type: 'expense', amount: 150, accountId: 'cash', category: 'other', date: '2026-12-09' },
+    { type: 'expense', amount: 100, accountId: 'cash', category: 'safar', date: '2026-12-09' },
+  ];
+  const bal = ab2([{ clientId: 'cash', opening: 0 }, { clientId: 'bank', opening: 0 }], [...mine, ...flows]);
+  assert.deepEqual(bal, { bank: 11120, cash: 3750 }); // koi minus nahi
+  // Dost ke diye paise aamdani nahi ginte, sirf asal kharche
+  const r = mr2(mine, [{ clientId: 'cash' }, { clientId: 'bank' }], '2026-12', {}, sharedSpend(rows, 'aizaz'));
+  assert.equal(r.income, 0); assert.equal(r.spent, 28880 + 150 + 100 + 750);
+});
+
 test('rate: khud likha / live', () => {
   assert.deepEqual(effectiveRates({ rates: { USDT: 280 } }, { USDT: 285 }), { USDT: 285 });
   assert.deepEqual(effectiveRates({ rates: { USDT: 280 }, manual: ['USDT'] }, { USDT: 285 }), { USDT: 280 });

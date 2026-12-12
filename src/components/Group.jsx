@@ -2,11 +2,12 @@
 import { t_ } from '../i18n.js';
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Plus, ArrowUpRight, Users, Crown, UserPlus, Link2, QrCode, Pencil, LogOut, X, Check, UserRound, Send, Receipt, CircleCheck, Clock } from 'lucide-react';
+import { Plus, ArrowUpRight, Users, Crown, UserPlus, Link2, QrCode, Pencil, LogOut, X, Check, UserRound, Send, Receipt, CircleCheck, Clock, HandCoins } from 'lucide-react';
 import { groupLedger, myGroupView } from '../../server/ledger.js';
 import { CATEGORIES, catOf, rs, today, nowTime, dayLabel } from '../lib';
 import { AmountInput, Segmented, DeleteButton, DateRow } from './Forms';
 import { colorOf } from './KhataList';
+import AccountLink from '../mine/AccountLink';
 
 const round = (n) => Math.round(Number(n) * 100) / 100;
 export const personOf = (k, id) => k.people.find((p) => p.id === id) || { id, name: t_("Purana member") };
@@ -36,6 +37,7 @@ export function GroupView({ k, rows, me, onExpense, onPayment, onOpen, onConfirm
           <motion.button whileTap={{ scale: 0.96 }} className="btn light" onClick={() => onExpense()}><Plus size={18} />{' '}{t_("Kharcha likho")}</motion.button>
           <motion.button whileTap={{ scale: 0.96 }} className="btn outline-light" onClick={() => onPayment()}><ArrowUpRight size={18} />{' '}{t_("Paise diye")}</motion.button>
         </div>
+        <button type="button" className="g-recv" onClick={() => onPayment({ to: me, receive: true })}><HandCoins size={15} />{' '}{t_("Kisi ne aap ko paise diye?")}</button>
       </section>
 
       {toConfirm.map((e) => (
@@ -122,7 +124,8 @@ function GroupRow({ e, k, me, onOpen, isNew }) {
 }
 
 /* ---------- Kharcha form ---------- */
-export function GroupExpenseForm({ k, me, initial, onSave, onDelete, busy }) {
+export function GroupExpenseForm({ k, me, initial, onSave, onDelete, busy, accounts, linkInit = '' }) {
+  const [link, setLink] = useState(linkInit);
   const [amount, setAmount] = useState(initial ? String(initial.amount) : '');
   const [note, setNote] = useState(initial?.note || '');
   const [category, setCategory] = useState(initial?.category || 'khana');
@@ -153,7 +156,7 @@ export function GroupExpenseForm({ k, me, initial, onSave, onDelete, busy }) {
     if (!(amt > 0)) return setErr(t_("Raqam likho."));
     if (!Object.keys(shares).length) return setErr(t_("Kin mein baantna hai? chuno."));
     if (Math.abs(left) > 0.05) return setErr(left > 0 ? t_("Abhi {0} kisi ke hisse mein nahi.", rs(left)) : t_("Hisse kul raqam se {0} zyada hain.", rs(-left)));
-    onSave({ groupMode: true, type: 'expense', amount: amt, note: note.trim(), category, paidBy, split: mode, shares, date, time });
+    onSave({ groupMode: true, type: 'expense', amount: amt, note: note.trim(), category, paidBy, split: mode, shares, date, time, ...(accounts?.length ? { _link: paidBy === me ? link : '' } : {}) });
   };
   return (
     <form className="form" onSubmit={submit}>
@@ -200,6 +203,7 @@ export function GroupExpenseForm({ k, me, initial, onSave, onDelete, busy }) {
           </div>
         )}
       </div>
+      <AccountLink accounts={accounts} value={link} onChange={setLink} dir={paidBy === me ? 'out' : null} />
       <DateRow date={date} setDate={setDate} time={time} setTime={setTime} />
       {err && <p className="err">{err}</p>}
       <div className="form-actions">
@@ -211,9 +215,12 @@ export function GroupExpenseForm({ k, me, initial, onSave, onDelete, busy }) {
 }
 
 /* ---------- Paise diye (kisi ek ko) ---------- */
-export function GroupPaymentForm({ k, me, initial, prefill, onSave, onDelete, busy }) {
+// receive: kisi ne mujhe paise diye (haath mein / account mein). "Kis ko" = main, pehle "kis ne" chuno.
+export function GroupPaymentForm({ k, me, initial, prefill, onSave, onDelete, busy, accounts, linkInit = '' }) {
   const start = initial || prefill || {};
-  const [from, setFrom] = useState(start.from || me);
+  const receive = !initial && !!prefill?.receive;
+  const [link, setLink] = useState(linkInit);
+  const [from, setFrom] = useState(start.from || (receive ? '' : me));
   const [to, setTo] = useState(start.to || '');
   const [amount, setAmount] = useState(start.amount ? String(start.amount) : '');
   const [note, setNote] = useState(initial?.note || '');
@@ -223,35 +230,39 @@ export function GroupPaymentForm({ k, me, initial, prefill, onSave, onDelete, bu
   const amt = round(amount);
   const submit = (ev) => {
     ev.preventDefault(); setErr('');
+    if (!from) return setErr(t_("Kis ne diye? chuno."));
     if (!to || to === from) return setErr(t_("Kis ko diye? chuno."));
     if (!(amt > 0)) return setErr(t_("Raqam likho."));
-    onSave({ groupMode: true, type: 'payment', from, to, amount: amt, note: note.trim(), date, time });
+    const dir = from === me ? 'out' : to === me ? 'in' : null;
+    onSave({ groupMode: true, type: 'payment', from, to, amount: amt, note: note.trim(), date, time, ...(accounts?.length ? { _link: dir ? link : '' } : {}) });
   };
   return (
     <form className="form" onSubmit={submit}>
       <div className="field">
         <span className="field-label">{t_("Kis ne diye?")}</span>
-        <div className="chips wrap">{k.people.map((p) => <button type="button" key={p.id} className={'chip' + (from === p.id ? ' on' : '')} onClick={() => { setFrom(p.id); if (k.admin !== me && p.id !== me) setTo(me); else if (to === p.id) setTo(''); }}>{p.id === me ? t_("Main ne") : p.name}</button>)}</div>
+        <div className="chips wrap">{k.people.filter((p) => !receive || p.id !== me).map((p) => <button type="button" key={p.id} className={'chip' + (from === p.id ? ' on' : '')} onClick={() => { setFrom(p.id); if (receive || (k.admin !== me && p.id !== me)) setTo(me); else if (to === p.id) setTo(''); }}>{p.id === me ? t_("Main ne") : p.name}</button>)}</div>
+        {receive && <p className="hint">{t_("Yeh paise aap ke account mein bhi aayenge, aur group mein likha jayega ke aap ne us ko wapas dene hain.")}</p>}
       </div>
-      <div className="field">
+      {!receive && <div className="field">
         <span className="field-label">{t_("Kis ko diye?")}</span>
         <div className="chips wrap">{k.people.filter((p) => p.id !== from && (k.admin === me || from === me || p.id === me)).map((p) => <button type="button" key={p.id} className={'chip' + (to === p.id ? ' on' : '')} onClick={() => setTo(p.id)}>{p.id === me ? t_("Mujhe") : p.name}</button>)}</div>
-      </div>
+      </div>}
       <AmountInput label={t_("Kitne diye?")} value={amount} onChange={setAmount} autoFocus={!initial && !prefill} />
-      <input className="text-field" placeholder={t_("Note (agar chaho)")} value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} />
+      <input className="text-field" placeholder={receive ? t_("Kis liye? (jaise attestation, trip ka kharcha)") : t_("Note (agar chaho)")} value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} />
+      <AccountLink accounts={accounts} value={link} onChange={setLink} dir={from === me ? 'out' : to === me && from ? 'in' : null} />
       <DateRow date={date} setDate={setDate} time={time} setTime={setTime} />
       {to && to !== me && from === me && <p className="hint">{personOf(k, to).name}{' '}{t_("ko tasdeeq ka message jayega: \"Haan, mil gaye\".")}</p>}
       {err && <p className="err">{err}</p>}
       <div className="form-actions">
         {initial && onDelete && <DeleteButton onDelete={onDelete} />}
-        <button className="btn primary" disabled={busy || !(amt > 0) || !to}>{initial ? t_("Tabdeeli save karo") : t_("Save karo")}</button>
+        <button className="btn primary" disabled={busy || !(amt > 0) || !to || !from}>{initial ? t_("Tabdeeli save karo") : t_("Save karo")}</button>
       </div>
     </form>
   );
 }
 
 /* ---------- Entry ki tafseel ---------- */
-export function GroupEntryDetail({ e, k, me, onEdit, onConfirm, onDelete }) {
+export function GroupEntryDetail({ e, k, me, onEdit, onConfirm, onDelete, extra }) {
   const exp = e.type === 'expense';
   const canEdit = e.createdBy === me;
   // Jis par asar ho (ya admin) ghalat entry delete kar sakta hai
@@ -279,6 +290,7 @@ export function GroupEntryDetail({ e, k, me, onEdit, onConfirm, onDelete }) {
         <p className="g-conf">{e.confirmedAt ? <><CircleCheck size={16} /> {nm(k, e.to, me)}{' '}{t_("ne tasdeeq ki: paise mil gaye")}</> : <><Clock size={16} /> {nm(k, e.to, me)}{' '}{t_("ki tasdeeq baqi")}</>}</p>
       )}
       {!exp && e.to === me && !e.confirmedAt && <button className="btn primary wide" onClick={() => onConfirm(e)}>{t_("Haan, mil gaye")}</button>}
+      {extra}
       {canEdit ? <button className="btn ghost wide" onClick={() => onEdit(e)}><Pencil size={16} />{' '}{t_("Badlo / delete")}</button> : <p className="hint">{t_("Yeh entry")}{' '}{nm(k, e.createdBy, me)}{' '}{t_("ne likhi hai, wohi badal sakta hai.")}</p>}
       {canDelete && onDelete && (sure
         ? <button className="btn danger sure wide" onClick={() => onDelete(e)}>{t_("Haan, delete karo")}</button>

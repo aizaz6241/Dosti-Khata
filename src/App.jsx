@@ -200,8 +200,18 @@ export default function App() {
     const rates = effectiveRates(mine.prefs, live?.rates);
     const rows = allRows || []; // sab doston ke khate
     const friendOf = Object.fromEntries(khataList.map((k) => [k.id, k.name]));
+    const kById = Object.fromEntries(khataList.map((k) => [k.id, k]));
+    const rowById = new Map(rows.map((r) => [String(r.clientId || r._id), r]));
     const kOfRow = new Map(rows.map((r) => [String(r.clientId || r._id), r.khataId || 'k_legacy']));
-    const flows = khataFlows(mine.links, rows, me).map((f) => ({ ...f, friend: friendOf[kOfRow.get(String(f.entryId))] })); // khate ki entries jo kisi account se judi hain
+    // Group mein: jis bande se paise mile / jis ko diye us ka naam (group ka naam saath)
+    const whoOf = (f) => {
+      const kid = kOfRow.get(String(f.entryId)); const k = kById[kid];
+      if (k?.type !== 'group' || f.khataType === 'expense') return friendOf[kid];
+      const r = rowById.get(String(f.entryId)); const them = r && (r.from === me ? r.to : r.from);
+      const p = them && k.people?.find((x) => x.id === them);
+      return p ? `${p.name} (${k.name})` : k.name;
+    };
+    const flows = khataFlows(mine.links, rows, me).map((f) => ({ ...f, friend: whoOf(f) })); // khate ki entries jo kisi account se judi hain
     const allTx = [...mine.ptx, ...flows];
     const spend = sharedSpend(rows, me); // khate mein mera hissa = mera kharcha
     // Len-den mein dikhane ke liye: har khate ke kharche mein mera hissa, aur woh chuka ya baqi
@@ -428,7 +438,7 @@ export default function App() {
     if (accountId) { LS.set('khata.lastAcc', accountId); await sync.enqueue({ col: 'links', kind: 'create', key, body: { entryId: entryKey, accountId } }); }
     else if (mera.linkOf[entryKey]) await sync.enqueue({ col: 'links', kind: 'delete', key });
   };
-  const save = async (raw, entry) => {
+  const save = async (raw, entry, okMsg) => {
     const { _link, ...rest } = raw;
     const body = { ...rest, khataId: entry?.khataId || activeK || 'k_legacy' };
     const key = entry ? keyOf(entry) : newId();
@@ -436,7 +446,7 @@ export default function App() {
     if (_link !== undefined) await setLink(key, _link);
     haptic(12);
     setSheet(null);
-    const msg = entry ? t_("Tabdeeli save ho gayi") : { payment: t_("Payment save ho gayi"), loan: t_("Qarz save ho gaya"), expense: t_("Kharcha save ho gaya") }[body.type];
+    const msg = okMsg || entry ? okMsg || t_("Tabdeeli save ho gayi") : { payment: t_("Payment save ho gayi"), loan: t_("Qarz save ho gaya"), expense: t_("Kharcha save ho gaya") }[body.type];
     say(navigator.onLine ? msg : msg + '. Net aate hi sync hogi');
   };
   // Mera Hisaab: save / delete (pehle phone, phir server)
@@ -716,6 +726,8 @@ export default function App() {
   const linkAccounts = mera.mine.accounts.filter((a) => !a.archived && (a.currency || 'PKR') === 'PKR');
   const lastAcc = linkAccounts.some((a) => idOf(a) === LS.get('khata.lastAcc')) ? LS.get('khata.lastAcc') : '';
   const formProps = { ...common, busy, accounts: s?.batchIndex != null ? undefined : linkAccounts, linkInit: lastAcc };
+  // Dost se paise liye: pichla chuna hua account, warna Cash
+  const recvAcc = lastAcc || (linkAccounts.find((a) => a.kind === 'cash') ? idOf(linkAccounts.find((a) => a.kind === 'cash')) : '');
   let sheetTitle = '', sheetBody = null;
   const aiProps = s?.prefill ? { prefill: s.prefill, ai: s.ai } : {};
   const inBatch = s?.batchIndex != null && batch;
@@ -727,6 +739,7 @@ export default function App() {
   if (inBatch) aiProps.saveLabel = t_("Theek hai, list mein wapas");
   if (s?.kind === 'expense') { sheetTitle = t_("Naya kharcha"); sheetBody = <ExpenseForm {...formProps} {...aiProps} onSave={saveOrBatch} />; }
   if (s?.kind === 'loan') { sheetTitle = t_("Qarz"); sheetBody = <PaymentForm {...formProps} {...aiProps} loan balance={balance} onSave={saveOrBatch} />; }
+  if (s?.kind === 'receive') { sheetTitle = t_("{0} se paise liye", names[otherId]); sheetBody = <PaymentForm {...formProps} linkInit={recvAcc} receive balance={balance} onSave={(b) => save(b, undefined, b._link ? t_("Likh diya: account mein bhi, khate mein bhi") : null)} />; }
   if (s?.kind === 'payment') { sheetTitle = t_("Paise bheje"); sheetBody = <PaymentForm {...formProps} {...aiProps} balance={balance} prefillClear={s.clear} onSave={saveOrBatch} />; }
   if (s?.kind === 'ai') {
     sheetTitle = t_("Bol kar likho");
@@ -866,6 +879,10 @@ export default function App() {
           <span className="ch-icon pay"><ArrowUpRight size={22} /></span>
           <span><strong>{t_("Paise bheje")}</strong><small>{t_("Hisaab clear karne ke liye ek ne doosre ko paise bheje")}</small></span>
         </motion.button>
+        <motion.button whileTap={{ scale: 0.97 }} onClick={() => setSheet({ kind: 'receive' })}>
+          <span className="ch-icon in"><ArrowDownLeft size={22} /></span>
+          <span><strong>{t_("{0} se paise liye", names[otherId])}</strong><small>{t_("Haath mein ya account mein mile: aap ke account mein bhi aayenge, khate mein wapas dene honge")}</small></span>
+        </motion.button>
         <motion.button whileTap={{ scale: 0.97 }} onClick={() => setSheet({ kind: 'loan' })}>
           <span className="ch-icon loan"><HandCoins size={22} /></span>
           <span><strong>{t_("Qarz")}</strong><small>{names[otherId]}{' '}{t_("ke saath udhaar, jo wapas karna hai")}</small></span>
@@ -887,10 +904,28 @@ export default function App() {
             <span className={'entry-icon m-' + c}><I size={20} /></span><strong>{l}</strong><small>{d}</small>
           </motion.button>
         ))}
+        {khataList.length > 0 && <button className="mchooser-link" onClick={() => setSheet({ kind: 'recvpick' })}><ArrowDownLeft size={16} />{' '}{t_("Khata wale dost ne paise diye? (qarz wale log nahi)")}</button>}
         {dueKhate.length > 0 && <button className="mchooser-link settle" onClick={openSettle}><HandCoins size={16} />{' '}{t_("Dost ka khata chukana hai? (kharcha nahi, alag likho)")}</button>}
         {active
           ? <button className="mchooser-link" onClick={() => { setMode('dosti'); setSheet({ kind: 'chooser' }); }}><Users size={16} /> {active.name}{' '}{t_("ke saath wala kharcha? Dosti khata mein likho")}</button>
           : khataList.length > 0 && <button className="mchooser-link" onClick={() => { setSheet(null); setMode('dosti'); }}><Users size={16} />{' '}{t_("Kisi dost ke saath wala kharcha? Dosti khata mein likho")}</button>}
+      </div>
+    );
+  }
+  if (s?.kind === 'recvpick') {
+    sheetTitle = t_("Kis dost ne paise diye?");
+    sheetBody = (
+      <div className="form">
+        <p className="hint">{t_("Dost ke khate mein likha jayega ke aap ne wapas dene hain, aur paise aap ke chune hue account mein bhi aayenge. Is ke baad jo kharcha karo, apne len-den mein usi account se likho.")}</p>
+        <div className="entries">
+          {khataList.map((k) => (
+            <button key={k.id} className="entry" onClick={() => { goShared(k.id); setTimeout(() => setSheet(k.type === 'group' ? { kind: 'gpayment', prefill: { to: me, receive: true } } : { kind: 'receive' }), 60); }}>
+              <span className="who-av sm" style={{ '--c': k.color }}>{k.type === 'group' ? <Users size={15} /> : k.name[0]}</span>
+              <span className="entry-main"><span className="entry-title">{k.name}</span><span className="entry-sub">{k.type === 'group' ? t_("Group") : k.dene > 0.5 ? t_("Abhi aap ne Rs {0} dene hain", Math.round(k.dene).toLocaleString('en-PK')) : k.lene > 0.5 ? t_("Abhi aap ko Rs {0} lene hain", Math.round(k.lene).toLocaleString('en-PK')) : t_("Hisaab barabar")}</span></span>
+              <ChevronRight size={18} className="muted-i" />
+            </button>
+          ))}
+        </div>
       </div>
     );
   }
@@ -982,9 +1017,11 @@ export default function App() {
     );
   }
   if (s?.kind === 'newgroup') { sheetTitle = t_("Naya group"); sheetBody = <NewGroupForm friends={friends} onCreate={createGroup} />; }
-  if (group && s?.kind === 'gexpense') { sheetTitle = s.entry ? t_("Kharcha badlo") : t_("Group ka kharcha"); sheetBody = <GroupExpenseForm k={group} me={me} busy={busy} initial={s.entry} onSave={(b) => save(b, s.entry)} onDelete={s.entry ? () => remove(s.entry) : undefined} />; }
-  if (group && s?.kind === 'gpayment') { sheetTitle = s.entry ? t_("Payment badlo") : t_("Paise diye"); sheetBody = <GroupPaymentForm k={group} me={me} busy={busy} initial={s.entry} prefill={s.prefill} onSave={(b) => save(b, s.entry)} onDelete={s.entry ? () => remove(s.entry) : undefined} />; }
-  if (group && s?.kind === 'gdetail') { sheetTitle = s.entry.type === 'expense' ? t_("Kharcha") : t_("Payment"); sheetBody = <GroupEntryDetail e={s.entry} k={group} me={me} onConfirm={confirm} onDelete={remove} onEdit={(e) => setSheet({ kind: e.type === 'expense' ? 'gexpense' : 'gpayment', entry: e })} />; }
+  if (group && s?.kind === 'gexpense') { sheetTitle = s.entry ? t_("Kharcha badlo") : t_("Group ka kharcha"); sheetBody = <GroupExpenseForm k={group} me={me} busy={busy} accounts={linkAccounts} linkInit={s.entry ? mera.linkOf[keyOf(s.entry)] || '' : lastAcc} initial={s.entry} onSave={(b) => save(b, s.entry)} onDelete={s.entry ? () => remove(s.entry) : undefined} />; }
+  if (group && s?.kind === 'gpayment') { sheetTitle = s.entry ? t_("Payment badlo") : s.prefill?.receive ? t_("Paise liye") : t_("Paise diye"); sheetBody = <GroupPaymentForm k={group} me={me} busy={busy} accounts={linkAccounts} linkInit={s.entry ? mera.linkOf[keyOf(s.entry)] || '' : s.prefill?.receive || s.prefill?.to === me ? recvAcc : lastAcc} initial={s.entry} prefill={s.prefill} onSave={(b) => save(b, s.entry)} onDelete={s.entry ? () => remove(s.entry) : undefined} />; }
+  if (group && s?.kind === 'gdetail') { sheetTitle = s.entry.type === 'expense' ? t_("Kharcha") : t_("Payment"); const gk = keyOf(s.entry);
+    sheetBody = <GroupEntryDetail e={s.entry} k={group} me={me} onConfirm={confirm} onDelete={remove}
+      extra={<AccountLink accounts={linkAccounts} value={mera.linkOf[gk] || ''} dir={flowOf(s.entry, me)} onChange={async (v) => { await setLink(gk, v); haptic(10); doneMsg(v ? t_("Account se jod diya") : t_("Account se hata diya")); }} />} onEdit={(e) => setSheet({ kind: e.type === 'expense' ? 'gexpense' : 'gpayment', entry: e })} />; }
   if (group && s?.kind === 'groupinfo') {
     sheetTitle = t_("Group");
     sheetBody = <GroupInfo k={group} me={me} friends={friends}

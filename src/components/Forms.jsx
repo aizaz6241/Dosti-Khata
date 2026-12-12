@@ -1,9 +1,10 @@
 import { t_ } from '../i18n.js';
 import AccountLink from '../mine/AccountLink';
+import { idOf } from '../../server/money.js';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import Calculator from './Calculator';
-import { Trash2, ImagePlus, X, Sparkles, Calculator as CalcIcon, Minus, Plus as PlusIcon } from 'lucide-react';
+import { Trash2, ImagePlus, X, Sparkles, Calculator as CalcIcon, Minus, Plus as PlusIcon, HandCoins } from 'lucide-react';
 import { CATEGORIES, compressImage, shotUrl, useShotSrc, rs, num, today, nowTime } from '../lib';
 
 export function AmountInput({ value, onChange, autoFocus, label, calc = true, parts, cur = t_("Rs") }) {
@@ -228,10 +229,13 @@ export function ExpenseForm({ me, otherId, names, colors, initial, prefill, ai, 
 }
 
 /* ---------------- Payment ---------------- */
-export function PaymentForm({ me, otherId, names, colors, balance, initial, prefill, ai, prefillClear, onSave, onDelete, busy, loan, saveLabel, accounts, linkInit = '' }) {
+// receive: "Dost se paise liye" (haath mein ya account mein). Qarz hi hai (dost -> mujhe), lekin
+// pehla sawal yeh ke paise mere kis account mein aaye, taake Mera Hisaab mein bhi dikhein.
+export function PaymentForm({ me, otherId, names, colors, balance, initial, prefill, ai, prefillClear, onSave, onDelete, busy, loan: loanProp, receive, saveLabel, accounts, linkInit = '' }) {
+  const loan = loanProp || receive;
   const [link, setLink] = useState(linkInit);
   const other = names[otherId];
-  const defaultFrom = initial?.from || (loan ? otherId : balance.amount > 0 ? balance.from : me);
+  const defaultFrom = initial?.from || (receive || loan ? otherId : balance.amount > 0 ? balance.from : me);
   const [from, setFrom] = useState(prefill ? prefill.from : defaultFrom);
   const [amount, setAmount] = useState(initial ? String(initial.amount) : prefill ? (prefill.amount ? String(prefill.amount) : '') : prefillClear && balance.amount > 0 ? String(Math.round(balance.amount)) : '');
   const [note, setNote] = useState(initial?.note || prefill?.note || '');
@@ -285,6 +289,9 @@ export function PaymentForm({ me, otherId, names, colors, balance, initial, pref
   return (
     <form className="form" onSubmit={submit}>
       <AiBanner ai={ai} />
+      {receive ? (
+        <p className="recv-line"><HandCoins size={17} />{' '}{t_("{0} ne aap ko paise diye. Yeh aap ke account mein bhi aayenge, aur khate mein likha jayega ke aap ne {1} ko wapas dene hain.", other, other)}</p>
+      ) : (
       <div className={'field' + flag(ai, 'payer')}>
         <span className="field-label">{loan ? t_("Kis ne qarz diya?") : t_("Kis ne paise bheje?")}</span>
         <Segmented name="from" value={from} onChange={setFrom}
@@ -293,8 +300,12 @@ export function PaymentForm({ me, otherId, names, colors, balance, initial, pref
           ? (from === me ? t_("Aap ne {0} ko qarz diya, ab {1} ne wapas dena hai", other, other) : t_("{0} ne aap ko qarz diya, ab aap ne wapas dena hai", other))
           : (from === me ? t_("Aap ne {0} ko bheje", other) : t_("{0} ne aap ko bheje", other))}</p>
       </div>
+      )}
 
-      <div className={flag(ai, 'amount').trim()}><AmountInput value={amount} onChange={setAmount} autoFocus={!initial && !prefill} parts={prefill?.parts} /></div>
+      <div className={flag(ai, 'amount').trim()}><AmountInput label={receive ? t_("Kitne diye?") : undefined} value={amount} onChange={setAmount} autoFocus={!initial && !prefill} parts={prefill?.parts} /></div>
+
+      {receive && <AccountLink accounts={accounts} value={link} onChange={setLink} dir="in" />}
+      {receive && !accounts?.length && <p className="hint">{t_("Mera Hisaab mein koi account (Cash, Bank) bana lo, phir yeh paise us mein bhi dikhenge.")}</p>}
 
       {!initial && !prefill && !loan && owedNow > 0 && (
         <button type="button" className="quick-clear" onClick={() => setAmount(String(Math.round(owedNow)))}>
@@ -302,7 +313,7 @@ export function PaymentForm({ me, otherId, names, colors, balance, initial, pref
         </button>
       )}
 
-      <input className="text-field" placeholder={loan ? t_("Kis liye? (jaise fees, ghar bhejne ke liye)") : t_("Note (jaise JazzCash, Easypaisa, cash)")} value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} />
+      <input className="text-field" placeholder={receive ? t_("Kis liye? (jaise attestation, trip ka kharcha)") : loan ? t_("Kis liye? (jaise fees, ghar bhejne ke liye)") : t_("Note (jaise JazzCash, Easypaisa, cash)")} value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} />
 
       <div className="field">
         <span className="field-label">{t_("Screenshot (agar chaho)")}</span>
@@ -324,16 +335,17 @@ export function PaymentForm({ me, otherId, names, colors, balance, initial, pref
         {shotErr && <p className="err">{shotErr}</p>}
       </div>
 
-      <AccountLink accounts={accounts} value={link} onChange={setLink} dir={from ? (from === me ? 'out' : 'in') : null} />
+      {!receive && <AccountLink accounts={accounts} value={link} onChange={setLink} dir={from ? (from === me ? 'out' : 'in') : null} />}
 
       <DateRow date={date} setDate={setDate} time={time} setTime={setTime} />
 
       {after && <p className="preview live">{after}</p>}
+      {receive && amt > 0 && <p className="hint">{link ? t_("{0} aap ke {1} mein jud jayenge. Is se jo kharcha karo, Mera Hisaab mein usi account se apni asal qisam (attestation, khana...) mein likho.", rs(amt), accounts?.find((a) => idOf(a) === link)?.name || t_("account")) : t_("Koi account nahi chuna: paise sirf khate mein likhe jayenge, aap ke account mein nahi.")}</p>}
       {!loan && <p className="hint">{t_("Purane kharche, sab se purana pehle, khud tick ho jayenge.")}</p>}
 
       <div className="form-actions">
         {initial && <DeleteButton onDelete={onDelete} />}
-        <button className="btn primary" disabled={busy || amt <= 0 || !from}>{busy ? t_("Save ho raha hai...") : saveLabel || (initial ? t_("Tabdeeli save karo") : loan ? t_("Qarz save karo") : t_("Payment save karo"))}</button>
+        <button className="btn primary" disabled={busy || amt <= 0 || !from}>{busy ? t_("Save ho raha hai...") : saveLabel || (initial ? t_("Tabdeeli save karo") : receive ? t_("Save karo") : loan ? t_("Qarz save karo") : t_("Payment save karo"))}</button>
       </div>
     </form>
   );

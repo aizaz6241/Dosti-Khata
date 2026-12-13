@@ -2,16 +2,18 @@
 import { t_ } from '../i18n.js';
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Plus, ArrowUpRight, Users, Crown, UserPlus, Link2, QrCode, Pencil, LogOut, X, Check, UserRound, Send, Receipt, CircleCheck, Clock, HandCoins } from 'lucide-react';
-import { groupLedger, myGroupView } from '../../server/ledger.js';
+import { Plus, ArrowUpRight, Users, Crown, UserPlus, Link2, QrCode, Pencil, LogOut, X, Check, UserRound, Send, Receipt, CircleCheck, Clock, HandCoins, SlidersHorizontal, Info } from 'lucide-react';
+import { groupLedger, myGroupView, groupStats, groupMatch, groupFilterSum, groupPeopleOf } from '../../server/ledger.js';
 import { CATEGORIES, catOf, rs, today, nowTime, dayLabel } from '../lib';
 import { AmountInput, Segmented, DeleteButton, DateRow } from './Forms';
 import { colorOf } from './KhataList';
 import AccountLink from '../mine/AccountLink';
+import { useShotField, ShotView } from './Shot';
 
 const round = (n) => Math.round(Number(n) * 100) / 100;
 export const personOf = (k, id) => k.people.find((p) => p.id === id) || { id, name: t_("Purana member") };
 const nm = (k, id, me) => (id === me ? t_("Aap") : personOf(k, id).name);
+const nml = (k, id, me) => (id === me ? t_("aap") : personOf(k, id).name); // jumle ke beech mein
 
 export function groupNumbers(k, rows, me) {
   const gl = groupLedger(rows, k.members);
@@ -19,12 +21,33 @@ export function groupNumbers(k, rows, me) {
 }
 
 /* ---------- Group ki screen ---------- */
+const NO_FILTER = { quick: 'all', kind: 'all', payers: [], fors: [] };
+const toggle = (list, id) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+
 export function GroupView({ k, rows, me, onExpense, onPayment, onOpen, onConfirm, newKeys }) {
   const { gl, lene, dene, withMe } = useMemo(() => groupNumbers(k, rows, me), [k, rows, me]);
+  const stats = useMemo(() => groupStats(rows, k.members, gl), [rows, k.members, gl]);
   const net = round(lene - dene);
   const others = gl.pairs.filter((b) => b.from !== me && b.to !== me);
   const list = useMemo(() => [...rows].sort((a, b) => `${b.date} ${b.time || ''} ${b.createdAt || ''}`.localeCompare(`${a.date} ${a.time || ''} ${a.createdAt || ''}`)), [rows]);
-  const toConfirm = rows.filter((e) => e.type === 'payment' && e.to === me && !e.confirmedAt);
+  const toConfirm = rows.filter((e) => e.type !== 'expense' && e.to === me && !e.confirmedAt);
+  const [f, setF] = useState(NO_FILTER);
+  const [more, setMore] = useState(false); // "kis ne / kis ke liye" wale filter khule
+  const [allStats, setAllStats] = useState(false);
+  const pid = f.quick.startsWith('person:') ? f.quick.slice(7) : null; // ek bande ki sab entries
+  const fx = { kind: f.kind, payers: f.payers, fors: f.fors, people: f.quick === 'mine' ? [me] : pid ? [pid] : [], notMe: f.quick === 'notme' ? me : null };
+  const filtering = f.quick !== 'all' || f.kind !== 'all' || f.payers.length > 0 || f.fors.length > 0;
+  const visible = useMemo(() => (filtering ? list.filter((e) => groupMatch(e, fx)) : list), [list, filtering, f, me]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sum = filtering ? groupFilterSum(visible, fx) : null;
+  // Sab log: abhi ke member + jo chhor gaye magar hisaab mein hain
+  const ids = [...new Set([...k.members, ...Object.keys(stats)])];
+  const ppl = ids.map((id) => ({ ...personOf(k, id), id, st: stats[id] || { paid: 0, share: 0, gave: 0, got: 0, net: 0, count: 0 } }))
+    .filter((p) => k.members.includes(p.id) || p.st.count > 0)
+    .sort((a, b) => (a.id === me ? -1 : b.id === me ? 1 : b.st.paid - a.st.paid));
+  const totalSpent = round(rows.filter((e) => e.type === 'expense').reduce((s2, e) => s2 + (Number(e.amount) || 0), 0));
+  const nameList = (arr) => arr.map((id) => (id === me ? t_("aap") : personOf(k, id).name)).join(', ');
+  const isOn = (id) => (id === me ? f.quick === 'mine' : f.quick === 'person:' + id);
+  const pickPerson = (id) => { setF(isOn(id) ? NO_FILTER : { ...NO_FILTER, quick: id === me ? 'mine' : 'person:' + id }); };
 
   return (
     <div className="screen">
@@ -37,12 +60,12 @@ export function GroupView({ k, rows, me, onExpense, onPayment, onOpen, onConfirm
           <motion.button whileTap={{ scale: 0.96 }} className="btn light" onClick={() => onExpense()}><Plus size={18} />{' '}{t_("Kharcha likho")}</motion.button>
           <motion.button whileTap={{ scale: 0.96 }} className="btn outline-light" onClick={() => onPayment()}><ArrowUpRight size={18} />{' '}{t_("Paise diye")}</motion.button>
         </div>
-        <button type="button" className="g-recv" onClick={() => onPayment({ to: me, receive: true })}><HandCoins size={15} />{' '}{t_("Kisi ne aap ko paise diye?")}</button>
+        <button type="button" className="g-recv" onClick={() => onPayment({ to: me, receive: true })}><HandCoins size={15} />{' '}{t_("Kisi se udhaar liya?")}</button>
       </section>
 
       {toConfirm.map((e) => (
         <motion.div key={e._id} className="confirm-card" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-          <div><strong>{t_("{0} ne {1} diye", nm(k, e.from, me), rs(e.amount))}</strong><span>{e.note ? `${e.note}, ` : ''}{dayLabel(e.date)}{t_(". Mil gaye?")}</span></div>
+          <div><strong>{e.type === 'loan' ? t_("{0} ne {1} udhaar diye", nm(k, e.from, me), rs(e.amount)) : t_("{0} ne {1} diye", nm(k, e.from, me), rs(e.amount))}</strong><span>{e.note ? `${e.note}, ` : ''}{dayLabel(e.date)}{t_(". Mil gaye?")}</span></div>
           <button className="btn small ok" onClick={() => onConfirm(e)}>{t_("Haan, mil gaye")}</button>
           <button className="btn small ghost-s" onClick={() => onOpen(e)}>{t_("Dekho")}</button>
         </motion.div>
@@ -75,11 +98,11 @@ export function GroupView({ k, rows, me, onExpense, onPayment, onOpen, onConfirm
 
       {others.length > 0 && (
         <>
-          <p className="kl-label">{t_("Baqi logon ka hisaab")}</p>
+          <p className="kl-label">{t_("Baqi logon ka hisaab (aap par asar nahi)")}</p>
           <div className="entries g-others">
             {others.map((b) => (
               <div key={b.from + b.to} className="entry small">
-                <span className="entry-main"><span className="entry-sub"><b>{personOf(k, b.from).name}</b>{' → '}<b>{personOf(k, b.to).name}</b></span></span>
+                <span className="entry-main"><span className="entry-sub">{t_("{0} ne {1} ko dene hain", personOf(k, b.from).name, personOf(k, b.to).name)}</span></span>
                 <span className="g-amt">{rs(b.amount)}</span>
               </div>
             ))}
@@ -87,37 +110,108 @@ export function GroupView({ k, rows, me, onExpense, onPayment, onOpen, onConfirm
         </>
       )}
 
+      {rows.length > 0 && (
+        <>
+          <p className="kl-label">{t_("Kis ne kitna lagaya")}{totalSpent > 0 && <span className="kl-side">{t_("Kul kharcha {0}", rs(totalSpent))}</span>}</p>
+          <div className="entries g-stats">
+            {(allStats ? ppl : ppl.slice(0, 6)).map((p) => {
+              const x = p.st;
+              return (
+                <button key={p.id} type="button" className={'entry g-stat' + (isOn(p.id) ? ' on' : '')} onClick={() => pickPerson(p.id)}>
+                  <span className="who-av sm" style={{ '--c': colorOf(p.id) }}>{p.name[0]}</span>
+                  <span className="entry-main">
+                    <span className="entry-title">{p.id === me ? t_("Aap") : p.name}</span>
+                    <span className="entry-sub">{t_("Kharche mein diye {0}", rs(x.paid))} · {t_("hissa {0}", rs(x.share))}</span>
+                    {(x.gave > 0 || x.got > 0) && <span className="entry-sub">{[x.gave > 0 && t_("Haath se diye {0}", rs(x.gave)), x.got > 0 && t_("Haath se liye {0}", rs(x.got))].filter(Boolean).join(' · ')}</span>}
+                  </span>
+                  <span className={'g-stat-net' + (x.net > 0.5 ? ' pos' : x.net < -0.5 ? ' neg' : '')}>
+                    <b>{Math.abs(x.net) < 0.5 ? t_("Barabar") : rs(Math.abs(x.net))}</b>
+                    {Math.abs(x.net) >= 0.5 && <small>{x.net > 0 ? t_("lene hain|net") : t_("dene hain|net")}</small>}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {ppl.length > 6 && <button type="button" className="g-more" onClick={() => setAllStats(!allStats)}>{allStats ? t_("Kam dikhao") : t_("Sab {0} log dekho", ppl.length)}</button>}
+          <p className="hint g-stat-hint">{t_("Kisi bande par tap karo: sirf us wali entries dikhengi.")}</p>
+        </>
+      )}
+
       <p className="kl-label">{t_("Entries")}</p>
+      {rows.length > 0 && (
+        <div className="g-filter">
+          <div className="chips">
+            {[{ id: 'all', t: t_("Sab") }, { id: 'mine', t: t_("Jin mein main hoon") }, { id: 'notme', t: t_("Jin mein main nahi") }].map((c) => (
+              <button key={c.id} type="button" className={'chip' + (f.quick === c.id ? ' on' : '')} onClick={() => setF({ ...f, quick: c.id })}>{c.t}</button>
+            ))}
+            {pid && <button type="button" className="chip on" onClick={() => setF({ ...f, quick: 'all' })}>{personOf(k, pid).name}<X size={14} /></button>}
+            {[{ id: 'expense', t: t_("Kharche") }, { id: 'money', t: t_("Len-den / qarz") }].map((c) => (
+              <button key={c.id} type="button" className={'chip ghost' + (f.kind === c.id ? ' on' : '')} onClick={() => setF({ ...f, kind: f.kind === c.id ? 'all' : c.id })}>{c.t}</button>
+            ))}
+            <button type="button" className={'chip ghost' + (more || f.payers.length || f.fors.length ? ' on' : '')} onClick={() => setMore(!more)}><SlidersHorizontal size={14} />{' '}{t_("Kis ne / kis ke liye")}</button>
+          </div>
+          {(more || f.payers.length > 0 || f.fors.length > 0) && (
+            <div className="g-filter-more">
+              <span className="field-label">{t_("Kis ne diye? (ek ya zyada)")}</span>
+              <div className="chips wrap">{ids.map((id) => <button key={id} type="button" className={'chip' + (f.payers.includes(id) ? ' on' : '')} onClick={() => setF({ ...f, payers: toggle(f.payers, id) })}>{id === me ? t_("Main ne") : personOf(k, id).name}</button>)}</div>
+              <span className="field-label">{t_("Kis ke liye / kis ko? (ek ya zyada)")}</span>
+              <div className="chips wrap">{ids.map((id) => <button key={id} type="button" className={'chip' + (f.fors.includes(id) ? ' on' : '')} onClick={() => setF({ ...f, fors: toggle(f.fors, id) })}>{id === me ? t_("Mere liye") : personOf(k, id).name}</button>)}</div>
+            </div>
+          )}
+          {filtering && sum && (
+            <div className="g-filter-sum">
+              <span>{t_("{0} entries · kul {1}", sum.count, rs(sum.total))}</span>
+              {f.fors.length > 0 && <b>{f.payers.length ? t_("{0} ne {1} ke liye diye: {2}", nameList(f.payers), nameList(f.fors), rs(sum.forSum)) : t_("{0} ke liye gaye: {1}", nameList(f.fors), rs(sum.forSum))}</b>}
+              <button type="button" className="g-clear" onClick={() => { setF(NO_FILTER); setMore(false); }}><X size={14} />{' '}{t_("Filter hatao")}</button>
+            </div>
+          )}
+        </div>
+      )}
       {list.length === 0 ? (
         <div className="empty"><p>{t_("Abhi koi kharcha nahi. Pehla kharcha likho, sab ka hissa khud ban jayega.")}</p></div>
+      ) : visible.length === 0 ? (
+        <div className="empty"><p>{t_("Is filter mein koi entry nahi.")}</p></div>
       ) : (
         <div className="entries">
-          {list.map((e) => <GroupRow key={e.clientId || e._id} e={e} k={k} me={me} onOpen={onOpen} isNew={newKeys?.has(String(e.clientId || e._id))} />)}
+          {visible.map((e) => <GroupRow key={e.clientId || e._id} e={e} k={k} me={me} onOpen={onOpen} isNew={newKeys?.has(String(e.clientId || e._id))} />)}
         </div>
       )}
     </div>
   );
 }
 
+// Group entry ki ek line ka matlab (row aur tafseel dono)
+export function groupLine(e, k, me) {
+  if (e.type === 'expense') return e.note || catOf(e.category).label;
+  const to = nm(k, e.to, me);
+  return e.type === 'loan'
+    ? t_("{0} ne {1} ko udhaar diya", nm(k, e.from, me), e.to === me ? t_("aap") : to)
+    : t_("{0} ne {1} ko diye", nm(k, e.from, me), e.to === me ? t_("aap") : to);
+}
+
 function GroupRow({ e, k, me, onOpen, isNew }) {
   const exp = e.type === 'expense';
+  const loan = e.type === 'loan';
   const c = exp ? catOf(e.category) : null;
-  const Icon = exp ? c.icon : Send;
+  const Icon = exp ? c.icon : loan ? HandCoins : Send;
   const mine = exp ? Number(e.shares?.[me] || 0) : 0;
-  const n = exp ? Object.keys(e.shares || {}).length : 0;
+  const n = exp ? Object.keys(e.shares || {}).filter((id) => Number(e.shares[id]) > 0).length : 0;
+  const inIt = groupPeopleOf(e).includes(me);
   return (
-    <button className={'entry' + (isNew ? ' is-new' : '')} onClick={() => onOpen(e)}>
-      <span className="entry-icon" style={{ '--c': exp ? c.color || '#17584A' : '#3442B8' }}><Icon size={19} /></span>
+    <button className={'entry' + (isNew ? ' is-new' : '') + (inIt ? '' : ' g-notmine')} onClick={() => onOpen(e)}>
+      <span className="entry-icon" style={{ '--c': exp ? c.color || '#17584A' : loan ? '#8A4FD0' : '#3442B8' }}><Icon size={19} /></span>
       <span className="entry-main">
-        <span className="entry-title">{exp ? e.note || c.label : t_("{0} ne {1} ko diye", nm(k, e.from, me), nm(k, e.to, me).replace('Aap', 'aap'))}</span>
+        <span className="entry-title">{groupLine(e, k, me)}</span>
         <span className="entry-sub">
-          {dayLabel(e.date)} · {exp ? t_("{0} ne diye · {1} mein", nm(k, e.paidBy, me), n) : e.confirmedAt ? t_("Tasdeeq ho gayi ✓") : t_("Tasdeeq baqi")}
+          {dayLabel(e.date)} · {exp ? t_("{0} ne diye · {1} mein", nm(k, e.paidBy, me), n) : loan ? t_("Qarz: sirf in dono ka") : e.confirmedAt ? t_("Tasdeeq ho gayi ✓") : t_("Tasdeeq baqi")}
           {e.pending ? t_(" · sync baqi") : ''}
         </span>
+        {!inIt && <span className="g-tag">{t_("Aap shamil nahi · aap par asar nahi")}</span>}
       </span>
       <span className="g-row-amt">
         <b>{rs(e.amount)}</b>
-        {exp && mine > 0 && <small>{t_("aap ka")}{' '}{rs(mine)}</small>}
+        {exp && mine > 0 && e.paidBy !== me && <small>{t_("aap ka")}{' '}{rs(mine)}</small>}
+        {exp && e.paidBy === me && <small>{t_("aap ne diye")}</small>}
       </span>
     </button>
   );
@@ -214,11 +308,14 @@ export function GroupExpenseForm({ k, me, initial, onSave, onDelete, busy, accou
   );
 }
 
-/* ---------- Paise diye (kisi ek ko) ---------- */
-// receive: kisi ne mujhe paise diye (haath mein / account mein). "Kis ko" = main, pehle "kis ne" chuno.
-export function GroupPaymentForm({ k, me, initial, prefill, onSave, onDelete, busy, accounts, linkInit = '' }) {
+/* ---------- Paise diye (kisi ek ko): hisaab chukaya ya udhaar ---------- */
+// kind: 'payment' = purana hisaab chukaya / wapas kiye. 'loan' = udhaar diya (lene wala wapas dega).
+// Hisaab dono ka ek jaisa (sirf in do logon ke beech), lekin naam alag taake badalne par matlab na badle.
+// receive (sirf naya): "Kisi se udhaar liya?" = main ne liye, kis se? pehle woh chuno.
+export function GroupPaymentForm({ k, me, initial, prefill, pairs, onSave, onDelete, busy, accounts, linkInit = '' }) {
   const start = initial || prefill || {};
   const receive = !initial && !!prefill?.receive;
+  const [kind, setKind] = useState(initial ? (initial.type === 'loan' ? 'loan' : 'payment') : receive ? 'loan' : 'payment');
   const [link, setLink] = useState(linkInit);
   const [from, setFrom] = useState(start.from || (receive ? '' : me));
   const [to, setTo] = useState(start.to || '');
@@ -227,30 +324,51 @@ export function GroupPaymentForm({ k, me, initial, prefill, onSave, onDelete, bu
   const [date, setDate] = useState(initial?.date || today());
   const [time, setTime] = useState(initial?.time || nowTime());
   const [err, setErr] = useState('');
+  const [shotField, shotExtra] = useShotField(initial);
   const amt = round(amount);
+  const loan = kind === 'loan';
+  // Abhi in dono ka hisaab, aur is entry ke baad (sirf nayi entry par)
+  let after = '';
+  if (!initial && from && to && from !== to && amt > 0 && pairs) {
+    const b = pairs.find((x) => (x.from === to && x.to === from) || (x.from === from && x.to === to));
+    const owes = round((b ? (b.from === to ? b.amount : -b.amount) : 0) + amt); // musbat: "to" ne "from" ko dene
+    after = Math.abs(owes) < 1 ? t_("Is ke baad {0} aur {1} ka hisaab barabar.", nm(k, from, me), nml(k, to, me))
+      : owes > 0 ? t_("Is ke baad {0} ne {1} ko {2} dene honge.", nm(k, to, me), nml(k, from, me), rs(owes))
+      : t_("Is ke baad {0} ne {1} ko {2} dene honge.", nm(k, from, me), nml(k, to, me), rs(-owes));
+  }
   const submit = (ev) => {
     ev.preventDefault(); setErr('');
     if (!from) return setErr(t_("Kis ne diye? chuno."));
     if (!to || to === from) return setErr(t_("Kis ko diye? chuno."));
     if (!(amt > 0)) return setErr(t_("Raqam likho."));
     const dir = from === me ? 'out' : to === me ? 'in' : null;
-    onSave({ groupMode: true, type: 'payment', from, to, amount: amt, note: note.trim(), date, time, ...(accounts?.length ? { _link: dir ? link : '' } : {}) });
+    onSave({ groupMode: true, type: kind, from, to, amount: amt, note: note.trim(), date, time, ...shotExtra, ...(accounts?.length ? { _link: dir ? link : '' } : {}) });
   };
   return (
     <form className="form" onSubmit={submit}>
       <div className="field">
+        <span className="field-label">{t_("Yeh kya hai?")}</span>
+        <Segmented name="kind" value={kind} onChange={setKind}
+          options={[{ value: 'loan', label: t_("Udhaar / qarz diya"), color: '#6B3FB0' }, { value: 'payment', label: t_("Hisaab chukaya"), color: '#0F3D33' }]} />
+        <p className="flow-line">{loan ? t_("Udhaar: jis ko mile us ne wapas dene hain.") : t_("Hisaab chukaya: pehle ka kharcha ya udhaar wapas kiya.")}</p>
+      </div>
+      <div className="field">
         <span className="field-label">{t_("Kis ne diye?")}</span>
         <div className="chips wrap">{k.people.filter((p) => !receive || p.id !== me).map((p) => <button type="button" key={p.id} className={'chip' + (from === p.id ? ' on' : '')} onClick={() => { setFrom(p.id); if (receive || (k.admin !== me && p.id !== me)) setTo(me); else if (to === p.id) setTo(''); }}>{p.id === me ? t_("Main ne") : p.name}</button>)}</div>
-        {receive && <p className="hint">{t_("Yeh paise aap ke account mein bhi aayenge, aur group mein likha jayega ke aap ne us ko wapas dene hain.")}</p>}
       </div>
       {!receive && <div className="field">
         <span className="field-label">{t_("Kis ko diye?")}</span>
         <div className="chips wrap">{k.people.filter((p) => p.id !== from && (k.admin === me || from === me || p.id === me)).map((p) => <button type="button" key={p.id} className={'chip' + (to === p.id ? ' on' : '')} onClick={() => setTo(p.id)}>{p.id === me ? t_("Mujhe") : p.name}</button>)}</div>
       </div>}
+      {from && to && from !== to && (
+        <p className="g-only"><Info size={15} />{' '}{t_("Sirf {0} aur {1} ka hisaab badlega. Group mein kisi aur par asar nahi, kisi ka hissa nahi banega.", nml(k, from, me), nml(k, to, me))}</p>
+      )}
       <AmountInput label={t_("Kitne diye?")} value={amount} onChange={setAmount} autoFocus={!initial && !prefill} />
-      <input className="text-field" placeholder={receive ? t_("Kis liye? (jaise attestation, trip ka kharcha)") : t_("Note (agar chaho)")} value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} />
+      <input className="text-field" placeholder={loan ? t_("Kis liye? (jaise attestation, trip ka kharcha)") : t_("Note (jaise JazzCash, Easypaisa, cash)")} value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} />
+      {shotField}
       <AccountLink accounts={accounts} value={link} onChange={setLink} dir={from === me ? 'out' : to === me && from ? 'in' : null} />
       <DateRow date={date} setDate={setDate} time={time} setTime={setTime} />
+      {after && <p className="preview live">{after}</p>}
       {to && to !== me && from === me && <p className="hint">{personOf(k, to).name}{' '}{t_("ko tasdeeq ka message jayega: \"Haan, mil gaye\".")}</p>}
       {err && <p className="err">{err}</p>}
       <div className="form-actions">
@@ -264,32 +382,47 @@ export function GroupPaymentForm({ k, me, initial, prefill, onSave, onDelete, bu
 /* ---------- Entry ki tafseel ---------- */
 export function GroupEntryDetail({ e, k, me, onEdit, onConfirm, onDelete, extra }) {
   const exp = e.type === 'expense';
+  const loan = e.type === 'loan';
   const canEdit = e.createdBy === me;
   // Jis par asar ho (ya admin) ghalat entry delete kar sakta hai
   const canDelete = !canEdit && (k.admin === me || [e.paidBy, e.from, e.to, ...Object.keys(e.shares || {})].includes(me));
   const [sure, setSure] = useState(false);
+  const inIt = groupPeopleOf(e).includes(me);
+  const myShare = exp ? Number(e.shares?.[me] || 0) : 0;
   return (
     <div className="form g-detail">
       <div className="g-detail-top">
         <span className="g-detail-amt">{rs(e.amount)}</span>
-        <span className="muted">{exp ? e.note || catOf(e.category).label : t_("{0} ne {1} ko diye", nm(k, e.from, me), nm(k, e.to, me))}</span>
+        <span className="muted">{groupLine(e, k, me)}</span>
         <span className="hint">{dayLabel(e.date)}{e.time ? ` · ${e.time}` : ''}{' '}{t_("· likha:")}{' '}{nm(k, e.createdBy, me)}</span>
       </div>
       {exp ? (
-        <div className="entries">
-          <div className="entry small"><span className="entry-main"><span className="entry-sub">{t_("Paise diye")}</span><span className="entry-title">{nm(k, e.paidBy, me)}</span></span></div>
-          {Object.entries(e.shares || {}).map(([id, v]) => (
-            <div key={id} className="entry small">
-              <span className="who-av sm" style={{ '--c': colorOf(id) }}>{personOf(k, id).name[0]}</span>
-              <span className="entry-main"><span className="entry-title">{nm(k, id, me)}</span></span>
-              <b>{rs(v)}</b>
-            </div>
-          ))}
-        </div>
+        <>
+          <p className={'g-only' + (inIt ? '' : ' off')}><Info size={15} />{' '}{
+            e.paidBy === me ? t_("Aap ne diye. Jin ka hissa hai woh aap ko dene.")
+              : myShare > 0 ? t_("Aap ka hissa {0}: yeh {1} ko dene hain.", rs(myShare), nml(k, e.paidBy, me))
+              : t_("Aap is kharche mein shamil nahi: aap par koi asar nahi.")}</p>
+          <div className="entries">
+            <div className="entry small"><span className="entry-main"><span className="entry-sub">{t_("Paise diye")}</span><span className="entry-title">{nm(k, e.paidBy, me)}</span></span></div>
+            {Object.entries(e.shares || {}).filter(([, v]) => Number(v) > 0).map(([id, v]) => (
+              <div key={id} className="entry small">
+                <span className="who-av sm" style={{ '--c': colorOf(id) }}>{personOf(k, id).name[0]}</span>
+                <span className="entry-main"><span className="entry-title">{nm(k, id, me)}</span>{id === e.paidBy && <span className="entry-sub">{t_("apna hissa")}</span>}</span>
+                <b>{rs(v)}</b>
+              </div>
+            ))}
+          </div>
+        </>
       ) : (
-        <p className="g-conf">{e.confirmedAt ? <><CircleCheck size={16} /> {nm(k, e.to, me)}{' '}{t_("ne tasdeeq ki: paise mil gaye")}</> : <><Clock size={16} /> {nm(k, e.to, me)}{' '}{t_("ki tasdeeq baqi")}</>}</p>
+        <>
+          <p className={'g-only' + (inIt ? '' : ' off')}><Info size={15} />{' '}{loan
+            ? t_("Udhaar: {0} ne {1} ko wapas dene hain. Sirf in dono ka hisaab, baqi group par asar nahi.", nm(k, e.to, me), nml(k, e.from, me))
+            : t_("Hisaab chukaya: sirf {0} aur {1} ke beech. Baqi group par asar nahi.", nml(k, e.from, me), nml(k, e.to, me))}</p>
+          <p className="g-conf">{e.confirmedAt ? <><CircleCheck size={16} /> {nm(k, e.to, me)}{' '}{t_("ne tasdeeq ki: paise mil gaye")}</> : <><Clock size={16} /> {nm(k, e.to, me)}{' '}{t_("ki tasdeeq baqi")}</>}</p>
+        </>
       )}
       {!exp && e.to === me && !e.confirmedAt && <button className="btn primary wide" onClick={() => onConfirm(e)}>{t_("Haan, mil gaye")}</button>}
+      {!exp && <ShotView e={e} title={loan ? t_("Qarz ka screenshot") : t_("Payment ka screenshot")} />}
       {extra}
       {canEdit ? <button className="btn ghost wide" onClick={() => onEdit(e)}><Pencil size={16} />{' '}{t_("Badlo / delete")}</button> : <p className="hint">{t_("Yeh entry")}{' '}{nm(k, e.createdBy, me)}{' '}{t_("ne likhi hai, wohi badal sakta hai.")}</p>}
       {canDelete && onDelete && (sure

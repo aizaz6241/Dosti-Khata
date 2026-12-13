@@ -26,11 +26,15 @@ export function diff(before, after, ids) {
   const ch = [];
   const add = (f, a, b) => { if ((a ?? '') !== (b ?? '')) ch.push({ f, from: a ?? '', to: b ?? '' }); };
   add('share', shareOf(before, ids), shareOf(after, ids));
-  if (before.type === 'expense') {
+  if (before.type !== after.type) add('type', before.type, after.type); // payment <-> qarz <-> kharcha
+  if (before.type === 'expense' || after.type === 'expense') {
     add('amount', before.amount, after.amount);
     add('paidBy', before.paidBy, after.paidBy);
     add('category', before.category, after.category);
-  } else add('from', before.from, after.from);
+  } else {
+    add('from', before.from, after.from);
+    if (ids && ids.length > 2) add('to', before.to, after.to); // group: kis ko diye bhi badal sakta hai
+  }
   add('note', before.note, after.note);
   add('when', `${before.date} ${before.time}`.trim(), `${after.date} ${after.time}`.trim());
   if (before.shot !== after.shot) ch.push({ f: 'shot', from: before.shot, to: after.shot });

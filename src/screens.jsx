@@ -163,6 +163,9 @@ export function Home({ data, me, otherId, names, colors, newKeys, onAdd, onOpen,
         <div className="paid-legend stack">
           <span><i style={{ background: colors[me] }} />{t_("Aap ne")}{' '}{other}{' '}{t_("ke liye diye")}{' '}<b>{rs(a)}</b></span>
           <span><i style={{ background: colors[otherId] }} />{other}{' '}{t_("ne aap ke liye diye")}{' '}<b>{rs(b)}</b></span>
+          {/* Qarz kharcha nahi: alag line, taake "ke liye diye" mein na mile */}
+          {stats.lent?.[me] > 0 && <span className="legend-loan"><i />{t_("Aap ne {0} ko qarz diya", other)}{' '}<b>{rs(stats.lent[me])}</b></span>}
+          {stats.lent?.[otherId] > 0 && <span className="legend-loan"><i />{t_("{0} se qarz liya", other)}{' '}<b>{rs(stats.lent[otherId])}</b></span>}
         </div>
       </section>
 

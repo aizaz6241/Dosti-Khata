@@ -232,7 +232,9 @@ export function ExpenseForm({ me, otherId, names, colors, initial, prefill, ai, 
 // receive: "Dost se paise liye" (haath mein ya account mein). Qarz hi hai (dost -> mujhe), lekin
 // pehla sawal yeh ke paise mere kis account mein aaye, taake Mera Hisaab mein bhi dikhein.
 export function PaymentForm({ me, otherId, names, colors, balance, initial, prefill, ai, prefillClear, onSave, onDelete, busy, loan: loanProp, receive, saveLabel, accounts, linkInit = '' }) {
-  const loan = loanProp || receive;
+  // Badalte waqt qisam bhi badal sakte ho (payment <-> qarz), warna jo thi wohi rehti hai
+  const [kind, setKind] = useState(loanProp || receive ? 'loan' : 'payment');
+  const loan = kind === 'loan';
   const [link, setLink] = useState(linkInit);
   const other = names[otherId];
   const defaultFrom = initial?.from || (receive || loan ? otherId : balance.amount > 0 ? balance.from : me);
@@ -276,7 +278,7 @@ export function PaymentForm({ me, otherId, names, colors, balance, initial, pref
   const submit = (ev) => {
     ev.preventDefault();
     if (amt <= 0 || !from) return;
-    const body = { type: loan ? 'loan' : 'payment', amount: amt, from, note, date, time };
+    const body = { type: kind, amount: amt, from, note, date, time };
     if (accounts?.length) body._link = link;
     if (shot) body.screenshot = shot;
     else if (initial && shotUrl(initial) && !keepOld) body.removeScreenshot = true;
@@ -289,6 +291,14 @@ export function PaymentForm({ me, otherId, names, colors, balance, initial, pref
   return (
     <form className="form" onSubmit={submit}>
       <AiBanner ai={ai} />
+      {initial && !receive && (
+        <div className="field">
+          <span className="field-label">{t_("Yeh kya tha?")}</span>
+          <Segmented name="kind" value={kind} onChange={setKind}
+            options={[{ value: 'payment', label: t_("Hisaab chukaya"), color: '#0F3D33' }, { value: 'loan', label: t_("Qarz / udhaar"), color: '#6B3FB0' }]} />
+          <p className="flow-line">{loan ? t_("Qarz: jis ko mile us ne wapas dena hai. Kharcha nahi.") : t_("Payment: purana hisaab chukaya (kharche ya qarz ke badle).")}</p>
+        </div>
+      )}
       {receive ? (
         <p className="recv-line"><HandCoins size={17} />{' '}{t_("{0} ne aap ko paise diye. Yeh aap ke account mein bhi aayenge, aur khate mein likha jayega ke aap ne {1} ko wapas dene hain.", other, other)}</p>
       ) : (

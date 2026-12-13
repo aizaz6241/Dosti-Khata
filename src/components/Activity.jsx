@@ -28,6 +28,7 @@ const whenTxt = (v) => {
 // Activity sirf us ko dikhe jis ka is se taalluq ho (doosre ka apna kharcha nahi)
 export const relevant = (a, me, ids) => a.by === me || shareOf(a.before, ids) > 0 || shareOf(a.after, ids) > 0;
 
+const TYPE_TXT = () => ({ expense: t_("Kharcha"), payment: t_("Payment (hisaab chukaya)"), loan: t_("Qarz / udhaar") });
 export function changeLines(a, me, names) {
   const who = (id) => (id === me ? t_("Aap") : names[id]);
   const out = [];
@@ -35,6 +36,8 @@ export function changeLines(a, me, names) {
     if (c.f === 'share') out.push({ k: t_("Raqam"), from: rs(c.from), to: rs(c.to), main: true });
     else if (c.f === 'amount') { if (a.by === me) out.push({ k: t_("Kul bill"), from: rs(c.from), to: rs(c.to) }); }
     else if (c.f === 'paidBy' || c.f === 'from') out.push({ k: t_("Kis ne diye"), from: who(c.from), to: who(c.to) });
+    else if (c.f === 'to') out.push({ k: t_("Kis ko diye"), from: who(c.from), to: who(c.to) });
+    else if (c.f === 'type') out.push({ k: t_("Kya tha"), from: TYPE_TXT()[c.from] || c.from, to: TYPE_TXT()[c.to] || c.to, main: true });
     else if (c.f === 'note') out.push({ k: t_("Naam"), from: c.from || '(khali)', to: c.to || '(khali)' });
     else if (c.f === 'category') out.push({ k: t_("Qisam"), from: catOf(c.from).label, to: catOf(c.to).label });
     else if (c.f === 'when') out.push({ k: t_("Waqt"), from: whenTxt(c.from), to: whenTxt(c.to) });

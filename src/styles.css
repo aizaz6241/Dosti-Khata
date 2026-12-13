@@ -1599,3 +1599,30 @@ html[data-lang="ur"] small, html[data-lang="ur"] .muted { line-height: 1.55; }
 .pa-sug { display: grid; gap: 6px; margin-top: -2px; }
 .pa-pick { width: 100%; text-align: left; color: var(--ink); border-color: #C9D4F5; background: linear-gradient(90deg, rgba(52, 66, 184, .05), transparent), var(--surface); }
 .pa-give { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 700; color: #3442B8; flex: none; }
+
+/* ---- Group: kis ne kitna lagaya, filter, "aap shamil nahi" ---- */
+.kl-label .kl-side { float: right; font-weight: 600; color: var(--ink); }
+.g-stats .g-stat { text-align: left; width: 100%; border: 1.5px solid transparent; }
+.g-stats .g-stat.on { border-color: var(--pine); background: #EAF4EF; }
+.g-stat .entry-sub { display: block; font-size: 12.5px; }
+.g-stat-net { display: grid; justify-items: end; gap: 1px; flex: none; color: var(--muted); }
+.g-stat-net b { font-family: var(--display); font-size: 15.5px; font-variant-numeric: tabular-nums; }
+.g-stat-net small { font-size: 11.5px; font-weight: 600; }
+.g-stat-net.pos { color: var(--ok); }
+.g-stat-net.neg { color: var(--due); }
+.g-more { display: block; margin: 8px auto 0; font-size: 13.5px; font-weight: 700; color: var(--pine); }
+.g-stat-hint { margin: 6px 6px 14px; font-size: 12.5px; }
+.g-filter { display: grid; gap: 10px; margin-bottom: 12px; }
+.g-filter .chip svg { margin-left: 2px; }
+.g-filter-more { display: grid; gap: 8px; background: var(--surface); border-radius: 16px; padding: 12px 14px; }
+.g-filter-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; background: #EAF4EF; border-radius: 14px; padding: 10px 14px; font-size: 13.5px; color: var(--ink); }
+.g-filter-sum b { flex-basis: 100%; color: var(--pine); font-size: 14.5px; }
+.g-clear { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 700; color: var(--due); }
+.entry.g-notmine { opacity: .72; }
+.g-tag { display: inline-block; margin-top: 3px; font-size: 11.5px; font-weight: 600; color: var(--muted); background: #EEF2EF; border-radius: 99px; padding: 2px 8px; width: fit-content; }
+.g-only { display: flex; gap: 8px; align-items: flex-start; background: #EAF4EF; color: var(--ink); border-radius: 14px; padding: 10px 13px; font-size: 13.5px; line-height: 1.45; }
+.g-only svg { flex: none; margin-top: 2px; color: var(--pine); }
+.g-only.off { background: #F1F3F2; color: var(--muted); }
+.g-only.off svg { color: var(--muted); }
+.g-detail .shot { margin: 0; }
+.paid-legend .legend-loan i { background: #6B3FB0; }

@@ -935,7 +935,9 @@ function duesBefore(sum, month) {
 }
 // prev: purani entry (badalte waqt). Jo banda group chhor chuka, us ka purana hissa bhi entry badalne par chalta rahe.
 function cleanGroup(body, who, k, prev) {
-  const type = body.type === 'payment' ? 'payment' : 'expense';
+  // payment = hisaab chukaya / wapas kiye. loan = udhaar diya (jis ko mile woh wapas dega). Hisaab dono ka ek jaisa
+  // (from -> to), sirf naam alag, taake "Bilal se paise liye" badalne par "Bilal ne chukaye" na ban jaye.
+  const type = body.type === 'payment' || body.type === 'loan' ? body.type : 'expense';
   const amount = Math.round(Number(body.amount) * 100) / 100;
   if (!(amount > 0) || amount > 1e9) throw new Error('Raqam sahi likhein.');
   const date = isDay(body.date) ? body.date : pkNow().date; // tareekh na ho to Pakistan ki aaj (UTC wali kal/parson ho sakti thi)
@@ -948,10 +950,10 @@ function cleanGroup(body, who, k, prev) {
   const inG = (id) => typeof id === 'string' && (k.members.includes(id) || was.has(id));
   // Koi member doosron ke beech jhoota karz na likh sake: apna diya kharcha / apni payment. Admin sab ka likh sakta hai.
   const admin = k.admin === who;
-  if (type === 'payment') {
+  if (type !== 'expense') {
     if (!inG(body.from) || !inG(body.to) || body.from === body.to) throw new Error('Kis ne kis ko diye? chunein.');
     if (!admin && body.from !== who && body.to !== who) throw new Error('Sirf woh payment likh sakte ho jis mein aap ne diye ya aap ko mile. Baqi admin likhe.');
-    return { ...base, category: 'payment', from: body.from, to: body.to };
+    return { ...base, category: type, from: body.from, to: body.to };
   }
   if (!inG(body.paidBy)) throw new Error('Kis ne pay kiya? chunein.');
   if (!admin && body.paidBy !== who) throw new Error('Sirf apna diya hua kharcha likh sakte ho. Kisi aur ka admin likhe.');
@@ -991,7 +993,9 @@ async function tellGroup(k, row, action, me) {
         line = row.paidBy === m ? `Aap ke naam ${rsTxt(row.amount)} ka kharcha${note}` : `${nameIn(k, row.paidBy)} ne ${rsTxt(row.amount)} diye${note}. Aap ka hissa ${rsTxt(share)}`;
       } else {
         if (row.to !== m && row.from !== m) continue;
-        line = row.to === m ? `${nameIn(k, row.from)} ne aap ko ${rsTxt(row.amount)} diye${note}` : `Aap ki taraf se ${nameIn(k, row.to)} ko ${rsTxt(row.amount)}${note}`;
+        line = row.type === 'loan'
+          ? (row.to === m ? `${nameIn(k, row.from)} ne aap ko ${rsTxt(row.amount)} udhaar diye${note}` : `Aap ne ${nameIn(k, row.to)} ko ${rsTxt(row.amount)} udhaar diye${note}`)
+          : row.to === m ? `${nameIn(k, row.from)} ne aap ko ${rsTxt(row.amount)} diye${note}` : `Aap ki taraf se ${nameIn(k, row.to)} ko ${rsTxt(row.amount)}${note}`;
       }
       const title = { create: `${k.name}: ${by} ne nayi entry likhi`, update: `${k.name}: ${by} ne entry badli`, delete: `${k.name}: ${by} ne entry hata di` }[action];
       jobs.push({ m, title, body: line });
@@ -1592,7 +1596,7 @@ app.post('/api/entries', async (req, res, next) => {
         // Ab jo naya data aaya hai woh "tabdeeli" ke taur par lagao, taake kuch na khoye.
         if ((dup.createdBy && dup.createdBy !== req.me) || kOf(dup) !== k._id) return res.status(409).json({ error: 'Dobara koshish karein.' });
         data.khataId = dup.khataId; // purani entry par khataId na ho to waisa hi rahe
-        const updated = await store.entries.update(String(dup._id), keepConfirm(dup, data));
+        const updated = await store.entries.update(String(dup._id), keepConfirm(dup, data, req.me));
         res.status(200).json(updated);
         bg(changed('update', dup, updated, req.me));
         return;
@@ -1606,8 +1610,13 @@ app.post('/api/entries', async (req, res, next) => {
   } catch (e) { e.status = e.status || userErr(e); next(e); }
 });
 
-// Raqam ya bhejne wala badla to "mil gaye" ki tasdeeq dobara chahiye
-function keepConfirm(row, data) {
+// Raqam ya bhejne wala badla to "mil gaye" ki tasdeeq dobara chahiye.
+// Lekin jis ko paise mile (to) wohi khud likh / badal raha ho to tasdeeq usi waqt (apne aap se "mil gaye?" nahi poochna).
+function keepConfirm(row, data, who) {
+  if (data.type !== 'expense' && who && data.to === who) {
+    if (!row.confirmedAt || row.confirmedBy !== who) { data.confirmedAt = new Date().toISOString(); data.confirmedBy = who; }
+    return data;
+  }
   if (row.confirmedAt && (Number(data.amount) !== Number(row.amount) || data.from !== row.from || data.to !== row.to || data.type !== row.type)) {
     data.confirmedAt = null; data.confirmedBy = null;
   }
@@ -1644,7 +1653,7 @@ app.put('/api/entries/:id', async (req, res, next) => {
     if (!inKhata(k, req.me)) return res.status(403).json({ error: 'Yeh khata aap ka nahi.' });
     if (overQuota(req.me, 'write', 3000)) return res.status(429).json({ error: 'Aaj bohat tabdeeliyan ho gayi. Kal dobara.' });
     if (req.body.screenshot && overQuota(req.me, 'shot', 40)) return res.status(429).json({ error: 'Aaj bohat screenshots lag gaye. Kal dobara.' });
-    const data = keepConfirm(row, isGroup(k) ? cleanGroup(req.body, req.me, k, row) : clean(req.body, req.me, k.members));
+    const data = keepConfirm(row, isGroup(k) ? cleanGroup(req.body, req.me, k, row) : clean(req.body, req.me, k.members), req.me);
     if (req.body.screenshot && data.type !== 'expense') {
       Object.assign(data, await saveShot(req.body.screenshot, req.me));
       if (hasShot(row)) await dropShot(row);

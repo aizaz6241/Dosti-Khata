@@ -193,3 +193,64 @@ export function myGroupView(gl, me) {
   const dene = gl.pairs.filter((b) => b.from === me).reduce((s, b) => s + b.amount, 0);
   return { lene: round(lene), dene: round(dene), withMe: gl.pairs.filter((b) => b.to === me || b.from === me) };
 }
+
+// ---------------- Group: har bande ka hisaab aur filter ----------------
+// Har member ne kitna lagaya: kharchon mein apni jeb se (paid), us ka apna hissa (share),
+// haath se diye/liye (gave/got: payment + qarz), aur aakhir mein lena/dena (net, groupLedger se).
+export function groupStats(entries, members, gl) {
+  const z = () => ({ paid: 0, share: 0, gave: 0, got: 0, count: 0 });
+  const st = Object.fromEntries((members || []).map((m) => [m, z()]));
+  const at = (id) => (st[id] ||= z());
+  for (const e of entries || []) {
+    if (e.type === 'expense') {
+      const p = at(e.paidBy); p.paid = round(p.paid + (Number(e.amount) || 0)); p.count++;
+      for (const [id, v] of Object.entries(e.shares || {})) { const n = round(Number(v) || 0); if (n > 0) { const x = at(id); x.share = round(x.share + n); if (id !== e.paidBy) x.count++; } }
+    } else if (e.from && e.to && e.from !== e.to) {
+      const a = Number(e.amount) || 0;
+      const f = at(e.from); f.gave = round(f.gave + a); f.count++;
+      const t = at(e.to); t.got = round(t.got + a); t.count++;
+    }
+  }
+  const net = (gl || groupLedger(entries, members)).net;
+  for (const [id, x] of Object.entries(st)) x.net = round(net[id] || 0);
+  return st;
+}
+
+// Entry mein kaun kaun shamil (jis par asar ho): diya, hissa, ya len-den ke dono taraf
+export function groupPeopleOf(e) {
+  if (e.type === 'expense') return [...new Set([e.paidBy, ...Object.entries(e.shares || {}).filter(([, v]) => Number(v) > 0).map(([id]) => id)].filter(Boolean))];
+  return [e.from, e.to].filter(Boolean);
+}
+// Kis kis ke liye (jin ka hissa / jin ko mile)
+export function groupForOf(e) {
+  if (e.type === 'expense') return Object.entries(e.shares || {}).filter(([, v]) => Number(v) > 0).map(([id]) => id);
+  return e.to ? [e.to] : [];
+}
+export function groupPayerOf(e) { return e.type === 'expense' ? e.paidBy : e.from; }
+
+// Filter: payers = "kis ne diye" (koi bhi), fors = "kis ke liye / kis ko" (koi bhi), people = jin mein shamil (koi bhi),
+// kind: 'all' | 'expense' | 'money' (payment + qarz). Khaali list = koi rok nahi.
+export function groupMatch(e, f = {}) {
+  if (f.kind === 'expense' && e.type !== 'expense') return false;
+  if (f.kind === 'money' && e.type === 'expense') return false;
+  if (f.people?.length) { const ps = groupPeopleOf(e); if (!f.people.some((p) => ps.includes(p))) return false; }
+  if (f.notMe && groupPeopleOf(e).includes(f.notMe)) return false;
+  if (f.payers?.length && !f.payers.includes(groupPayerOf(e))) return false;
+  if (f.fors?.length) {
+    const fs = groupForOf(e).filter((x) => x !== groupPayerOf(e)); // apna hissa "kisi ke liye" nahi
+    if (!f.fors.some((p) => fs.includes(p))) return false;
+  }
+  return true;
+}
+// Chuni hui entries ka jama: kul raqam, aur (fors chune hon to) un logon ke liye kitna gaya
+export function groupFilterSum(list, f = {}) {
+  let total = 0, forSum = 0;
+  for (const e of list) {
+    total = round(total + (Number(e.amount) || 0));
+    if (!f.fors?.length) continue;
+    const payer = groupPayerOf(e);
+    if (e.type === 'expense') { for (const id of f.fors) if (id !== payer) forSum = round(forSum + (Number(e.shares?.[id]) || 0)); }
+    else if (f.fors.includes(e.to)) forSum = round(forSum + (Number(e.amount) || 0));
+  }
+  return { count: list.length, total, forSum };
+}

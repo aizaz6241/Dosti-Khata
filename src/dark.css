@@ -184,6 +184,11 @@
 :root[data-theme="dark"] .lg-paid .p-side b { color: hsl(185 25% 76%); }
 :root[data-theme="dark"] .pa-pick { border-color: hsl(225 42% 22%); }
 :root[data-theme="dark"] .pa-give { color: hsl(234 53% 66%); }
+:root[data-theme="dark"] .g-stats .g-stat.on { background: hsl(150 31% 18%); }
+:root[data-theme="dark"] .g-filter-sum { background: hsl(150 31% 18%); }
+:root[data-theme="dark"] .g-tag { background: hsl(135 13% 18%); }
+:root[data-theme="dark"] .g-only { background: hsl(150 31% 18%); }
+:root[data-theme="dark"] .g-only.off { background: hsl(150 8% 18%); }
 
 :root[data-theme="dark"] .chip.ghost.on { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 :root[data-theme="dark"] .hero .btn.light { background: rgba(255, 255, 255, 0.94); color: #0F3D33; }

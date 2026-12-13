@@ -73,6 +73,7 @@ export default function App() {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? (token && mode === 'mera' ? '#0D1018' : '#0E1412') : token && mode === 'mera' ? '#1E2878' : '#0F3D33');
   });
   const [sheet, setSheet] = useState(null);
+  const [openLater, setOpenLater] = useState(null); // khata badal kar yeh entry kholni hai
   // Android ka "back" button: pehle sheet band ho, app band na ho
   const sheetOpen = !!sheet;
   const pushed = useRef(false); // humne history mein ek qadam joda hai?
@@ -211,7 +212,7 @@ export default function App() {
       const p = them && k.people?.find((x) => x.id === them);
       return p ? `${p.name} (${k.name})` : k.name;
     };
-    const flows = khataFlows(mine.links, rows, me).map((f) => ({ ...f, friend: whoOf(f) })); // khate ki entries jo kisi account se judi hain
+    const flows = khataFlows(mine.links, rows, me).map((f) => ({ ...f, friend: whoOf(f), khataId: kOfRow.get(String(f.entryId)) })); // khate ki entries jo kisi account se judi hain
     const allTx = [...mine.ptx, ...flows];
     const spend = sharedSpend(rows, me); // khate mein mera hissa = mera kharcha
     // Len-den mein dikhane ke liye: har khate ke kharche mein mera hissa, aur woh chuka ya baqi
@@ -594,6 +595,15 @@ export default function App() {
       await sync.enqueue({ col: 'prefs', kind: 'create', key: 'prefs', body: { ...(m.prefs || {}), starters: true } });
     })();
   }, [sync.mine, me, token]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Mera Hisaab se khate ki entry: khata khulne ke baad us ki tafseel
+  useEffect(() => {
+    if (!openLater) return;
+    const hit = (x) => String(x.clientId || x._id) === openLater || String(x._id) === openLater;
+    const e = group ? groupRows.find(hit) : activeAny ? data?.entries?.find(hit) : null;
+    if (e) { setSheet(group ? { kind: 'gdetail', entry: e } : { kind: 'detail', entry: e }); setOpenLater(null); }
+    const t = setTimeout(() => setOpenLater(null), 4000); // na mili (mit gayi) to chhor do
+    return () => clearTimeout(t);
+  }, [openLater, group, groupRows, activeAny, data]);
   if (!token || !me) return <Welcome busy={busy} onGoogle={googleLogin} onGuest={guestLogin} onLink={linkLogin} welcomeErr={welcomeErr || loginErr} />;
   if (locked && lockOn) return <AppLockScreen name={names[me]} google={!!profile?.google} onUnlock={() => setLocked(false)} onLogout={logout}
     onGoogleReset={async (credential) => { await api('/account/verify-google', { method: 'POST', body: { credential } }); clearAppLock(); setLockOn(false); setLocked(false); setSheet({ kind: 'applock' }); say(t_("Google se tasdeeq ho gayi. Naya PIN lagao")); }} />;
@@ -610,7 +620,13 @@ export default function App() {
 
   const otherName = active ? active.name : undefined;
   const goShared = (id) => { setMode('dosti'); setActiveKRaw(id); LS.set('khata.active', id); setTabs2((t) => ({ ...t, dosti: 'khata' })); };
-  const openTxn = (t) => (t.share ? goShared(t.khataId) : t.synthetic ? (byKey[t.entryId] ? open(byKey[t.entryId]) : null) : setSheet({ kind: 'ptx', row: t }));
+  // Khate se aayi line (Mera Hisaab mein): woh khata khol kar us entry ki tafseel dikhao (pehle khata khula na ho to kuch nahi hota tha)
+  const openTxn = (t) => {
+    if (t.share) return goShared(t.khataId);
+    if (!t.synthetic) return setSheet({ kind: 'ptx', row: t });
+    if (byKey[t.entryId] && activeK === t.khataId) return open(byKey[t.entryId]);
+    if (t.khataId) { goShared(t.khataId); setOpenLater(String(t.entryId)); }
+  };
   const pdf = async (period) => {
     say(t_("PDF ban raha hai..."));
     try {
@@ -773,7 +789,7 @@ export default function App() {
       extra={<AccountLink accounts={linkAccounts} value={mera.linkOf[k] || ''} dir={flowOf(s.entry, me)} onChange={async (v) => { await setLink(k, v); haptic(10); doneMsg(v ? t_("Account se jod diya") : t_("Account se hata diya")); }} />} />;
   }
   if (s?.kind === 'edit') {
-    sheetTitle = t_("Entry badlo");
+    sheetTitle = { loan: t_("Qarz badlo"), payment: t_("Payment badlo"), expense: t_("Kharcha badlo") }[s.entry.type] || t_("Entry badlo");
     sheetBody = s.entry.type !== 'expense'
       ? <PaymentForm {...formProps} linkInit={mera.linkOf[keyOf(s.entry)] || ''} loan={s.entry.type === 'loan'} balance={balance} initial={s.entry} onSave={(b) => save(b, s.entry)} onDelete={() => remove(s.entry)} />
       : <ExpenseForm {...formProps} linkInit={mera.linkOf[keyOf(s.entry)] || ''} initial={s.entry} onSave={(b) => save(b, s.entry)} onDelete={() => remove(s.entry)} />;
@@ -1018,8 +1034,8 @@ export default function App() {
   }
   if (s?.kind === 'newgroup') { sheetTitle = t_("Naya group"); sheetBody = <NewGroupForm friends={friends} onCreate={createGroup} />; }
   if (group && s?.kind === 'gexpense') { sheetTitle = s.entry ? t_("Kharcha badlo") : t_("Group ka kharcha"); sheetBody = <GroupExpenseForm k={group} me={me} busy={busy} accounts={linkAccounts} linkInit={s.entry ? mera.linkOf[keyOf(s.entry)] || '' : lastAcc} initial={s.entry} onSave={(b) => save(b, s.entry)} onDelete={s.entry ? () => remove(s.entry) : undefined} />; }
-  if (group && s?.kind === 'gpayment') { sheetTitle = s.entry ? t_("Payment badlo") : s.prefill?.receive ? t_("Paise liye") : t_("Paise diye"); sheetBody = <GroupPaymentForm k={group} me={me} busy={busy} accounts={linkAccounts} linkInit={s.entry ? mera.linkOf[keyOf(s.entry)] || '' : s.prefill?.receive || s.prefill?.to === me ? recvAcc : lastAcc} initial={s.entry} prefill={s.prefill} onSave={(b) => save(b, s.entry)} onDelete={s.entry ? () => remove(s.entry) : undefined} />; }
-  if (group && s?.kind === 'gdetail') { sheetTitle = s.entry.type === 'expense' ? t_("Kharcha") : t_("Payment"); const gk = keyOf(s.entry);
+  if (group && s?.kind === 'gpayment') { sheetTitle = s.entry ? (s.entry.type === 'loan' ? t_("Qarz badlo") : t_("Payment badlo")) : s.prefill?.receive ? t_("Udhaar liya") : t_("Paise diye"); sheetBody = <GroupPaymentForm k={group} me={me} busy={busy} accounts={linkAccounts} pairs={groupNumbers(group, groupRows, me).gl.pairs} linkInit={s.entry ? mera.linkOf[keyOf(s.entry)] || '' : s.prefill?.receive || s.prefill?.to === me ? recvAcc : lastAcc} initial={s.entry} prefill={s.prefill} onSave={(b) => save(b, s.entry)} onDelete={s.entry ? () => remove(s.entry) : undefined} />; }
+  if (group && s?.kind === 'gdetail') { sheetTitle = s.entry.type === 'expense' ? t_("Kharcha") : s.entry.type === 'loan' ? t_("Qarz") : t_("Payment"); const gk = keyOf(s.entry);
     sheetBody = <GroupEntryDetail e={s.entry} k={group} me={me} onConfirm={confirm} onDelete={remove}
       extra={<AccountLink accounts={linkAccounts} value={mera.linkOf[gk] || ''} dir={flowOf(s.entry, me)} onChange={async (v) => { await setLink(gk, v); haptic(10); doneMsg(v ? t_("Account se jod diya") : t_("Account se hata diya")); }} />} onEdit={(e) => setSheet({ kind: e.type === 'expense' ? 'gexpense' : 'gpayment', entry: e })} />; }
   if (group && s?.kind === 'groupinfo') {

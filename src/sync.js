@@ -42,7 +42,7 @@ export function normalize(body, ids) {
   if (body.groupMode) { // group: hisse aur kis ko diye form khud bhejta hai
     return body.type === 'expense'
       ? { ...base, category: body.category, paidBy: body.paidBy, split: body.split, shares: body.shares || {} }
-      : { ...base, category: 'payment', from: body.from, to: body.to };
+      : { ...base, type: body.type === 'loan' ? 'loan' : 'payment', category: body.type === 'loan' ? 'loan' : 'payment', from: body.from, to: body.to };
   }
   if (body.type !== 'expense') return { ...base, category: body.type, from: body.from, to: other(body.from) };
   const debtor = other(body.paidBy);
@@ -65,11 +65,13 @@ export function applyQueue(rows, queue, me, idsFor) {
     const shot = body.screenshot ? { fileUrl: body.screenshot } : body.removeScreenshot ? { fileUrl: null, fileId: null } : {};
     const khataId = (i >= 0 ? out[i].khataId : null) || body.khataId || 'k_legacy';
     const data = { ...normalize(body, idsFor(khataId)), ...shot, khataId, pending: true };
-    if (op.kind === 'create' && data.type !== 'expense' && data.to === me) Object.assign(data, { confirmedAt: new Date(op.at).toISOString(), confirmedBy: me }); // khud liye: tasdeeq nahi chahiye
+    const selfGot = data.type !== 'expense' && data.to === me; // paise mujhe mile aur main hi likh raha hoon: tasdeeq nahi chahiye (server jaisa)
+    if (op.kind === 'create' && selfGot) Object.assign(data, { confirmedAt: new Date(op.at).toISOString(), confirmedBy: me });
     if (op.kind === 'create' && i < 0) out.push({ ...data, _id: op.key, clientId: op.key, createdBy: me, createdAt: new Date(op.at).toISOString() });
     else if (i >= 0) {
       const prev = out[i];
-      const reset = prev.confirmedAt && (data.amount !== prev.amount || data.from !== prev.from) ? { confirmedAt: null, confirmedBy: null } : {};
+      const reset = selfGot ? (prev.confirmedAt && prev.confirmedBy === me ? {} : { confirmedAt: new Date(op.at).toISOString(), confirmedBy: me })
+        : prev.confirmedAt && (data.amount !== prev.amount || data.from !== prev.from || data.to !== prev.to || data.type !== prev.type) ? { confirmedAt: null, confirmedBy: null } : {};
       out[i] = { ...prev, ...data, ...reset };
     }
   }

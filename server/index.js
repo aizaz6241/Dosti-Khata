@@ -740,7 +740,7 @@ function readCode(code, kind) {
   return { id: m[2] };
 }
 // Dawat ke links hamesha apni asli site ke (Host header badal kar koi aur site ka link na banwa sake)
-const baseUrl = (req) => (process.env.PUBLIC_URL || (PROD ? 'https://dosti-khata.onrender.com' : `${req.protocol}://${req.get('host')}`)).replace(/\/$/, '');
+const baseUrl = (req) => (process.env.PUBLIC_URL || (PROD ? 'https://dosti-khata-1k80.onrender.com' : `${req.protocol}://${req.get('host')}`)).replace(/\/$/, '');
 const asks = new Map(); setInterval(() => asks.clear(), 3600e3).unref();
 const tooMany = (me) => { const n = (asks.get(me) || 0) + 1; asks.set(me, n); return n > 40; };
 async function closeInvites(a, b, status) {

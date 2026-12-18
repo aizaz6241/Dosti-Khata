@@ -14,4 +14,4 @@ jobs:
     timeout-minutes: 6
     steps:
       - name: Server jagao aur reminders bhejo
-        run: curl -fsS --retry 6 --retry-delay 20 --retry-all-errors -m 90 https://dosti-khata.onrender.com/api/cron/tick
+        run: curl -fsS --retry 6 --retry-delay 20 --retry-all-errors -m 90 https://dosti-khata-1k80.onrender.com/api/cron/tick
